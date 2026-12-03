@@ -41,7 +41,7 @@ import java.util.stream.Collectors;
  * 只输出严格优于基线的候选（同队换岗不受此限制，换岗不损失进度也不会改变评分）。</p>
  *
  * @author Bai
- * @version 1.9.6
+ * @version 1.9.7
  * @since 2025.11.01
  */
 @Slf4j
@@ -61,9 +61,9 @@ public class TornOcRecommendService {
      * 为用户推荐OC队伍和岗位。
      *
      * <p>排序按最高胜任层级、真实停转时间、核心/大众层级和个人DAG边际执行。
-     * 长期单位人天收益只保留诊断，不再决定现有队伍的跨OC顺序。同一OC的多个空位各自独立进入结果，
-     * 允许一个OC占满Top N：抢位失败后同队的第二个岗位仍值得加入，不必再请求一次指令。
-     * 候选不因负ΔV被删除，只有严格准入后没有任何可填空位时才返回空。
+     * 长期单位人天收益只保留诊断，不再决定现有队伍的跨OC顺序。同队换岗先腾空原岗并判优，
+     * 当前岗最佳或并列时不输出；存在更优换岗时，同一OC的其他空位继续保留为备选。
+     * 候选不因负ΔV被直接删除；严格准入无岗位或当前岗最佳时返回空。
      * 存在大锅饭候选且当前岗位不属于大锅饭时忽略baseline，允许未开动成员直接跳入大锅饭。</p>
      *
      * @param user     用户
@@ -106,12 +106,18 @@ public class TornOcRecommendService {
             }
         }
         List<TornFactionOcDO> marginOcList = withJoinedOc(recruitOcList, joinedOc);
+        List<TornFactionOcSlotDO> marginSlots = ocSlotDao.queryListByOc(marginOcList);
+        OcRecommendCandidate comparisonBaseline = baseline;
+        if (comparisonBaseline != null
+                && candidates.stream().anyMatch(candidate -> sameOc(candidate, comparisonBaseline))) {
+            marginSlots = withBaselineVacated(marginSlots, comparisonBaseline.slot().getId());
+        }
         List<OcRecommendCandidate> marginInput = new ArrayList<>(candidates);
         if (baseline != null) {
             marginInput.add(baseline);
         }
         List<OcRecommendCandidate> marginOutput = ocFlowMarginService.apply(marginInput, user.getFactionId(),
-                marginOcList, ocSlotDao.queryListByOc(marginOcList), Map.of());
+                marginOcList, marginSlots, Map.of());
         candidates = marginOutput.subList(0, candidates.size());
         if (baseline != null) {
             baseline = marginOutput.getLast();
@@ -119,7 +125,7 @@ public class TornOcRecommendService {
         List<OcRecommendCandidate> ranked = ocRecommendRanker.rank(candidates, baseline, facts.context());
         return ranked.stream()
                 .limit(Math.max(0, topN))
-                .map(this::toRecommendation)
+                .map(candidate -> toRecommendation(candidate, joinedOc))
                 .toList();
     }
 
@@ -295,14 +301,41 @@ public class TornOcRecommendService {
     }
 
     /**
-     * 把候选转成对外推荐结果：对外评分是百分制，货币量纲的单位人天产出只留作内部诊断，
-     * 理由文案只写「还要等多久、成功率如何」，不展示任何金额。
+     * 同队换岗时把当前岗位还原为标尺空位，使保持现岗与移动候选相对同一基准计算ΔV。
+     * 只复制被腾空的槽位，不改共享DO。
      */
-    private OcRecommendationVO toRecommendation(OcRecommendCandidate candidate) {
+    private List<TornFactionOcSlotDO> withBaselineVacated(List<TornFactionOcSlotDO> allSlots, Long baselineSlotId) {
+        return allSlots.stream().map(slot -> {
+            if (!Objects.equals(slot.getId(), baselineSlotId)) {
+                return slot;
+            }
+            TornFactionOcSlotDO copy = new TornFactionOcSlotDO();
+            BeanUtils.copyProperties(slot, copy);
+            copy.setUserId(null);
+            copy.setPassRate(null);
+            return copy;
+        }).toList();
+    }
+
+    /**
+     * 判断两个候选是否属于同一支OC队伍。
+     */
+    private boolean sameOc(OcRecommendCandidate left, OcRecommendCandidate right) {
+        return Objects.equals(left.oc().getId(), right.oc().getId());
+    }
+
+    /**
+     * 把候选转成对外推荐结果：对外评分是百分制，货币量纲的单位人天产出只留作内部诊断。
+     * 跨队理由写真实等待时间，同队换岗不再把整队准备时间写成个人等待时间。
+     */
+    private OcRecommendationVO toRecommendation(OcRecommendCandidate candidate, OcSlotDictBO joinedOc) {
         OcRecommendScore score = candidate.score();
         int passRate = candidate.passRate() != null
                 ? candidate.passRate() : candidate.requirement().getPassRate();
-        String reason = ocRecommendManager.buildRecommendReason(candidate.oc().getReadyTime(), passRate);
+        boolean positionChange = joinedOc != null && Objects.equals(candidate.oc().getId(), joinedOc.getOc().getId());
+        String reason = positionChange
+                ? ocRecommendManager.buildPositionChangeReason(passRate)
+                : ocRecommendManager.buildRecommendReason(candidate.oc().getReadyTime(), passRate);
         return new OcRecommendationVO(candidate.oc(), candidate.slot(),
                 BigDecimal.valueOf(score.rating()), reason,
                 score.unitMemberDayValue(), score.substituteCount(), score.outcome());

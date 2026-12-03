@@ -7,7 +7,7 @@
 - **适用版本：** 1.9.x（分支 `feat-oc`）
 - **关联业务文档：** `.ai/knowledge/oc/oc_recommend_mixing_baseline.md`（长期业务基线；结论编号 C-A..C-L，撤销清单 R1–R26）
 - **适用功能：** `OC推荐`（`OcRecommendStrategyImpl`）、`OC分配`（`TornOcAssignService`）
-- **设计状态：** v1.8 大锅饭候选分层已实施并完成聚焦与shimri真实回放验证；待技术专家 Review
+- **设计状态：** v1.9 同队真实换岗与理由修复已实施并完成聚焦、Simon及6帮真实回放验证；待技术专家 Review
 - **风险等级：** L3（收益与金额口径、成员资源占用、共享 DO 被就地改写、配置缺省回退）
 - **维护职责：** AI 技术专家维护本文；开发人员只按本文改代码、数据与测试，不自行调整口径
 
@@ -24,8 +24,9 @@
 | v1.6 | 2026-10-27 | **DAG个人×岗位方案实施**：§7改为最高胜任等级分组、R6跨OC、同OC ΔV；展示分与完整顺序单调不减；补rewardValue、缺奖励回退、分配后基准队伍与Lock Stock链初始化。业务基线v2.8、评分方案v0.7同步 |
 | v1.7 | 2026-10-29 | **真实时间与DAG补位排序实施**：§7改为有效层级锚点、真实readyTime、核心8h容差、新队2.5h、同时间ΔV和同ocId选坑；展示分按业务优先级且允许并列；分配推进时间进入下一人候选OC；原三用户与6帮真实回放同步。业务基线v2.9、评分方案v0.8同步 |
 | v1.8 | 2026-10-31 | **大锅饭候选分层实施**：推荐与分配在严格准入后、DAG计算前调用 `getRotationOcNames`；有可填大锅饭候选时排除其他OC，无候选才下探。推荐遇非大锅饭baseline且存在大锅饭候选时清除baseline；当前大锅饭及下探保留baseline。shimri回放转为7级WoO/BftP。业务基线v2.10、评分方案v0.9同步 |
+| v1.9 | 2026-11-03 | **同队真实换岗实施**：推荐在存在同队候选时复制并腾空baseline槽位，使保持与移动共用DAG基准；Ranker先判断是否存在严格更优同队候选，没有则全部过滤，有则保留备选。新增 `buildPositionChangeReason` 与“队内换岗”INFO徽章，跨队readyTime及分配不变。Simon生产入口不再反向推荐。业务基线v2.11、评分方案v0.10同步 |
 
-> 本文回答「改哪些文件、改成什么样、怎么验证」。业务口径一律以业务基线为准，本文不重新定义口径；出现冲突时以业务基线为准，并同步修订本文。v1.8 起，候选池先执行大锅饭分层，再按真实时间和DAG补位排序；此前实施步骤只作历史记录。
+> 本文回答「改哪些文件、改成什么样、怎么验证」。业务口径一律以业务基线为准，本文不重新定义口径；出现冲突时以业务基线为准，并同步修订本文。v1.9 起，候选池先执行大锅饭分层，同队换岗按原岗腾空的真实移动判优，再按真实时间和DAG补位排序；此前实施步骤只作历史记录。
 
 ---
 
@@ -314,7 +315,7 @@ Rpositive = 存在“任意岗位且 ΔV >= 0”候选的最高 tier
 ```
 
 - 使用稳定选择排序执行成对规则，避免把条件规则直接交给依赖传递性的 `Comparator`；候选规模为真实回放最大88ms/次。
-- baseline与最终列表共用同一成对比较；有进度只看当前队、无进度可跨队、同队空位不受baseline过滤。
+- baseline与最终列表共用同一成对比较；有进度只看当前队、无进度可跨队。v1.9起同队先判断是否有严格更优候选，没有则当前最佳，有则保留其他同队备选。
 - 批量分配使用OC副本携带推进后的readyTime，并在每次分配后递减剩余空位，下一个人的时间与空位决胜都使用最新状态。
 - 展示分使用 `OcRecommendRating.ratingOfOrder(priority)`：`max(1,100-priority)`，priority从0开始；业务并列同分。
 - R6对数分仅作诊断。徽章与理由仍不出现金额，`expectedNetPerMemberDay` 只供回放诊断。
@@ -370,9 +371,11 @@ demand   = 该 OC 当前剩余空位数（含本 slot）
 排序后只做一件事：
 
 - **大锅饭候选分层（v1.8）**：严格成功率准入后、DAG计算前调用 `getRotationOcNames`。存在可填大锅饭候选时只保留这些候选；为空时才保留全部下探候选，推荐与分配一致。
-- **基线过滤**：已加入 OC 时，只有严格优于当前岗位的候选才输出；baseline 与最终列表使用同一套业务键。
-  **同一支 OC 的其它空位不受该过滤影响**（换岗不损失进度）。存在大锅饭候选且baseline为非大锅饭时清除baseline，允许未开动成员直接跳入大锅饭；当前大锅饭及下探场景仍保留baseline。
-- **不做正负过滤**：DAG负ΔV与高等级不胜任候选仍输出；只有严格成功率准入没有任何可填岗位时才为空。
+- **同队真实移动（v1.9）**：存在同队候选时，`TornOcRecommendService` 复制baseline槽位并清空 `userId/passRate`，原岗由标尺替补接管；共享DO不改写。保持与换岗相对同一基准计算ΔV，同ocId不比较readyTime。
+- **基线过滤**：跨队仍只输出严格优于当前岗位的候选。同队没有任何严格更优候选时全部过滤，由指令层输出“当前加入岗位已是最佳选择”；存在更优候选时，其余同队空位继续作为备选。
+  存在大锅饭候选且baseline为非大锅饭时清除baseline，允许未开动成员直接跳入大锅饭；当前大锅饭及下探场景仍保留baseline。
+- **不做正负过滤**：DAG负ΔV与高等级不胜任候选不因符号直接删除；严格准入无岗位或同队当前岗最佳时可以为空。
+- **理由**：跨队继续调用 `buildRecommendReason` 展示真实等待；同队调用 `buildPositionChangeReason` 输出“队内换岗”，`OcRecommendBadgeResolver` 映射INFO色。
 
 **不做 OC 级去重**（业务基线 C-L1 / 5.11）：同一 OC 的每个空位各占一行，允许一个 OC 占满 Top-N。同队多岗位是抢位失败后的备选梯度，`emptyCountMap` 保留为经济决胜键。
 
@@ -541,7 +544,7 @@ v1.3 已删除 `DEFAULT_DAILY_WAIT_COST`、`OCCUPANCY_COST_FACTOR`（随机会�
 | 测试类 | 覆盖 |
 |---|---|
 | `OcYieldEstimatorTest` | ① 实测策略取 `income` 聚合值；② 映射策略在 `expected_reward` 缺失时退回等级表；③ 链归约：奖励只取叶子、人天累加全部步骤；④ 纯道具奖励不为 0；⑤ 配置缺岗位人数时按实际岗位数折算人天；⑥ 实测与映射按样本量加权（v1.3） |
-| `OcRecommendRankerTest` | 全部控制变量场景：同rank/core时间、核心8h容差、跨rank、7核心=8大众、跨OC与同ocId ΔV、ΔV相同并列、末位/非末位空位、新队2~3h、分钟级与已停转、同名不同ocId；负ΔV/缺数据/baseline/展示分回归 |
+| `OcRecommendRankerTest` | 全部控制变量场景：同rank/core时间、核心8h容差、跨rank、7核心=8大众、跨OC与同ocId ΔV、ΔV相同并列、末位/非末位空位、新队2~3h、分钟级与已停转、同名不同ocId；负ΔV/缺数据/baseline/展示分回归；当前岗最佳不推荐、存在更优换岗时保留备选 |
 | `OcFlowValuatorTest` | 分结局加权、FAIL→GOOD_END、前置链值、缺奖励不可用、参与者归一化、固定标尺与85上限 |
 | `OcFlowMarginServiceTest`（显式开关） | 真实DO/Graph/Mapper读取，通用岗位表下3359579的33个候选及BTB/CP/StD/Hostile数值 |
 | `OcOriginalUserReplayTest`（显式开关） | 原三名用户全类型OC、全空场景；记录v1.7新首选及其ΔV依据，不把旧R6顺序当验收目标 |
@@ -555,9 +558,9 @@ v1.3 已删除 `DEFAULT_DAILY_WAIT_COST`、`OCCUPANCY_COST_FACTOR`（随机会�
 
 | 测试类 | 追加的回归 |
 |---|---|
-| `TornOcRecommendServiceTest` | 有大锅饭候选时排除已停转低级队；能力不足时下探；非大锅饭当前队允许跳入大锅饭；严格准入、新队、停转与既有baseline回归 |
+| `TornOcRecommendServiceTest` | 大锅饭分层与下探、严格准入、新队、停转及baseline回归；同队换岗仅复制并腾空baseline槽位、共享DO不变、理由不写等待时间 |
 | `TornOcAssignServiceTest` | 有大锅饭候选时排除名单外OC、能力不足时下探；共享DO不被改写；推进24h进入下一人排序；无合格岗位返回null |
-| `TornOcRecommendManagerTest` | 理由文案与改动前逐字一致（保护 `OcRecommendBadgeResolver`） |
+| `TornOcRecommendManagerTest` | 既有跨队理由逐字不变；同队新增“队内换岗”且不包含停转/新队，配套徽章词表测试 |
 
 ### 11.3 明确不做的测试
 

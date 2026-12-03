@@ -17,7 +17,7 @@ import static org.assertj.core.api.Assertions.assertThat;
  * OC推荐管理器集成测试，验证禁用过滤与岗位要求查询职责分离。
  *
  * @author Bai
- * @version 1.9.4
+ * @version 1.9.7
  * @since 2026.04.28
  */
 @Slf4j
@@ -99,6 +99,9 @@ class TornOcRecommendManagerTest {
         assertThat(recommendManager.buildRecommendReason(LocalDateTime.now().plusMinutes(90), 65))
                 .isEqualTo("2小时内停转、成功率达标");
         assertThat(recommendManager.buildRecommendReason(null, 80)).doesNotContain("单位人天", "M");
+        assertThat(recommendManager.buildPositionChangeReason(70))
+                .isEqualTo("队内换岗、高成功率")
+                .doesNotContain("停转", "新队");
     }
 
     // ── 工具方法 ──────────────────────────────────────────────

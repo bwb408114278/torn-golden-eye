@@ -37,7 +37,7 @@ import static org.mockito.Mockito.*;
  * OC推荐服务测试：覆盖严格准入、新队准备时间、同OC多空位与推荐基线过滤。
  *
  * @author Bai
- * @version 1.9.5
+ * @version 1.9.7
  * @since 2026.06.29
  */
 @ExtendWith(MockitoExtension.class)
@@ -219,7 +219,7 @@ class TornOcRecommendServiceTest {
     @Test
     @DisplayName("低于当前岗位推荐评分的候选被过滤")
     void recommend_shouldFilterCandidatesBelowCurrentBaseline() {
-        // 同队换岗不参与基线过滤，因此本用例只留其他OC的空位来验证「低于基线即过滤」
+        // 本用例只留其他OC的空位，隔离验证跨队候选的「低于基线即过滤」
         stubQuery(List.of(aceOc, breakBankOc), List.of(breakBankSlot));
         stubEstimates(Map.of(1L, estimate(500_000_000L, 5), 2L, estimate(100_000_000L, 6)));
 
@@ -243,18 +243,35 @@ class TornOcRecommendServiceTest {
     }
 
     @Test
-    @DisplayName("已有进度的成员只返回当前OC内的可换岗位")
-    void recommend_shouldOnlyReturnCurrentOcWhenProgressExists() {
+    @DisplayName("同队换岗腾空原岗判优，共享DO不变且理由不写等待时间")
+    void recommend_shouldEvaluatePositionChangeAgainstVacatedBaseline() {
         aceSlot.setProgress(BigDecimal.ONE);
+        aceSlot.setPassRate(80);
         TornFactionOcSlotDO aceEmptySlot = buildEmptySlot(11L, 1L, "Engineer#2");
         stubQuery(List.of(aceOc, breakBankOc), List.of(aceEmptySlot, breakBankSlot));
+        when(ocSlotDao.queryListByOc(anyList())).thenReturn(List.of(aceSlot, aceEmptySlot));
         stubEstimates(Map.of(1L, estimate(300_000_000L, 5), 2L, estimate(300_000_000L, 6)));
         stubSlotRequirementByPosition(OC_ACE, 9);
+        when(flowMarginService.apply(anyList(), anyLong(), anyList(), anyList(), anyMap())).thenAnswer(invocation -> {
+            List<TornFactionOcSlotDO> marginSlots = invocation.getArgument(3);
+            assertThat(marginSlots).filteredOn(slot -> slot.getId().equals(aceSlot.getId())).singleElement()
+                    .satisfies(slot -> {
+                        assertThat(slot.getUserId()).isNull();
+                        assertThat(slot.getPassRate()).isNull();
+                    });
+            List<OcRecommendCandidate> input = invocation.getArgument(0);
+            return input.stream().map(candidate -> candidate.withMarginalValue(
+                    candidate.slot().getId().equals(aceEmptySlot.getId()) ? BigDecimal.ONE : BigDecimal.ZERO)).toList();
+        });
 
         List<OcRecommendationVO> result = recommendService.recommendOcForUser(user, 3, joinedOc);
 
-        assertThat(result).isNotEmpty();
         assertThat(result).extracting(OcRecommendationVO::getOcId).containsOnly(1L);
+        assertThat(result.getFirst().getReason()).isEqualTo("队内换岗、高成功率");
+        assertThat(aceSlot.getUserId()).isEqualTo(USER_ID);
+        assertThat(aceSlot.getPassRate()).isEqualTo(80);
+        verify(ocRecommendManager).buildPositionChangeReason(80);
+        verify(ocRecommendManager, never()).buildRecommendReason(any(), anyInt());
     }
 
     @Test
@@ -297,12 +314,21 @@ class TornOcRecommendServiceTest {
         stubQuery(List.of(aceOc), List.of(aceEmptySlot));
         stubEstimates(Map.of(1L, estimate(300_000_000L, 5)));
         stubSlotRequirementByPosition(OC_ACE, 9);
+        stubCandidateBetterThanBaseline(aceEmptySlot.getId());
 
         List<OcRecommendationVO> result = recommendService.recommendOcForUser(user, 3, joinedOc);
 
         assertThat(result).hasSize(1);
         assertThat(result.getFirst().getReadyTime()).isEqualTo(originalReadyTime.minusDays(1));
         assertThat(aceOc.getReadyTime()).isEqualTo(originalReadyTime);
+    }
+
+    private void stubCandidateBetterThanBaseline(long candidateSlotId) {
+        when(flowMarginService.apply(anyList(), anyLong(), anyList(), anyList(), anyMap())).thenAnswer(invocation -> {
+            List<OcRecommendCandidate> input = invocation.getArgument(0);
+            return input.stream().map(candidate -> candidate.withMarginalValue(
+                    candidate.slot().getId().equals(candidateSlotId) ? BigDecimal.ONE : BigDecimal.ZERO)).toList();
+        });
     }
 
     private void stubQuery(List<TornFactionOcDO> recruitOcList, List<TornFactionOcSlotDO> emptySlotList) {
@@ -315,6 +341,7 @@ class TornOcRecommendServiceTest {
                 .thenReturn(new OcSlotEligibility(slotSetting, 80));
         lenient().when(ocRecommendManager.isOcDisabled(anyLong(), any())).thenReturn(false);
         lenient().when(ocRecommendManager.buildRecommendReason(any(), anyInt())).thenReturn("高成功率");
+        lenient().when(ocRecommendManager.buildPositionChangeReason(anyInt())).thenReturn("队内换岗、高成功率");
     }
 
     /**

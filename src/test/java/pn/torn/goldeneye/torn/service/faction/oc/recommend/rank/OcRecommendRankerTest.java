@@ -25,7 +25,7 @@ import static org.assertj.core.api.Assertions.assertThat;
  * 推荐评分排序器测试：覆盖开动紧迫度、单位人天产出、非负评分、稀缺度不参与评分与确定性决胜。
  *
  * @author Bai
- * @version 1.9.6
+ * @version 1.9.7
  * @since 2026.10.25
  */
 @DisplayName("推荐评分排序器测试")
@@ -176,18 +176,50 @@ class OcRecommendRankerTest {
     }
 
     @Test
-    @DisplayName("已加入队伍时只保留严格优于当前岗位的候选，同队换岗保留")
+    @DisplayName("已加入队伍时只保留严格优于当前岗位的候选，更优同队换岗保留")
     void baselineFilter_shouldKeepBetterAndSameOc() {
         OcRecommendCandidate worse = candidate(1L, 11L, "OC1", 8, "A#1", 100_000_000L, 6, now.plusHours(4));
         OcRecommendCandidate better = candidate(2L, 21L, "OC2", 8, "A#1", 400_000_000L, 6, now.plusHours(2));
-        OcRecommendCandidate baseline = candidate(3L, 31L, "OC3", 8, "A#1", 300_000_000L, 6, now.plusHours(3));
-        OcRecommendCandidate sameOc = candidate(3L, 32L, "OC3", 8, "B#1", 300_000_000L, 6, now.plusHours(3));
+        OcRecommendCandidate baseline = marginal(
+                candidate(3L, 31L, "OC3", 8, "A#1", 300_000_000L, 6, now.plusHours(3)), "0", 60);
+        OcRecommendCandidate sameOc = marginal(
+                candidate(3L, 32L, "OC3", 8, "B#1", 300_000_000L, 6, now.plusHours(3)), "1", 60);
         OcRankContext context = context(List.of(), Map.of(1L, 1, 2L, 1, 3L, 2));
 
         List<OcRecommendCandidate> ranked = ranker.rank(List.of(worse, better, sameOc), baseline, context);
 
-        // 21为更高评分的其他队，32为同队换岗：基线岗位本身不在候选里，因此不会出现31
+        // 21为更高评分的其他队，32为更优同队换岗：基线岗位本身不在候选里，因此不会出现31
         assertThat(ranked).extracting(row -> row.slot().getId()).containsExactly(21L, 32L);
+    }
+
+    @Test
+    @DisplayName("当前岗最佳或并列时不再推荐同队换岗")
+    void baselineFilter_shouldRejectSameOcMoveWhenCurrentIsBest() {
+        OcRecommendCandidate baseline = marginal(
+                candidate(3L, 31L, "OC3", 8, "A#1", 300_000_000L, 6, now.plusHours(36)), "10", 65);
+        OcRecommendCandidate worse = marginal(
+                candidate(3L, 32L, "OC3", 8, "B#1", 300_000_000L, 6, now.plusHours(36)), "9", 65);
+        OcRecommendCandidate tied = marginal(
+                candidate(3L, 33L, "OC3", 8, "C#1", 300_000_000L, 6, now.plusHours(36)), "10", 65);
+        OcRankContext context = context(List.of(), Map.of(3L, 2));
+
+        assertThat(ranker.rank(List.of(worse, tied), baseline, context)).isEmpty();
+    }
+
+    @Test
+    @DisplayName("存在更优同队换岗时其他空位继续保留为备选")
+    void baselineFilter_shouldKeepSameOcBackupsAfterFindingImprovement() {
+        OcRecommendCandidate baseline = marginal(
+                candidate(3L, 31L, "OC3", 8, "A#1", 300_000_000L, 6, now.plusHours(36)), "10", 65);
+        OcRecommendCandidate best = marginal(
+                candidate(3L, 32L, "OC3", 8, "B#1", 300_000_000L, 6, now.plusHours(36)), "20", 65);
+        OcRecommendCandidate backup = marginal(
+                candidate(3L, 33L, "OC3", 8, "C#1", 300_000_000L, 6, now.plusHours(36)), "5", 65);
+        OcRankContext context = context(List.of(), Map.of(3L, 2));
+
+        List<OcRecommendCandidate> ranked = ranker.rank(List.of(backup, best), baseline, context);
+
+        assertThat(ranked).extracting(row -> row.slot().getId()).containsExactly(32L, 33L);
     }
 
     @Test

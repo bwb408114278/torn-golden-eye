@@ -17,10 +17,11 @@ import java.util.*;
  *
  * <p>先用核心岗非负ΔV确定最高胜任等级，再按主推荐、负边际后置、高等级后置分组。
  * 现有队伍不再按长期单位人天收益排序，而是先比较真实停转时间；同时间再比较等级、
- * 核心/大众、个人DAG边际和剩余空位。同一ocId内只按ΔV选坑，同名不同队伍不得混用。</p>
+ * 核心/大众、个人DAG边际和剩余空位。同一ocId内只按ΔV选坑，当前岗最佳时不推荐换岗，
+ * 存在更优换岗时保留其他备选；同名不同队伍不得混用。</p>
  *
  * @author Bai
- * @version 1.9.6
+ * @version 1.9.7
  * @since 2026.10.23
  */
 @Component
@@ -76,13 +77,40 @@ public class OcRecommendRanker {
                 ? null : baseline.withScore(evaluate(baseline, context));
         int anchor = resolveAnchor(evaluated, evaluatedBaseline);
 
+        boolean hasBetterSameOcCandidate = hasBetterSameOcCandidate(evaluated, evaluatedBaseline, context, anchor);
         List<OcRecommendCandidate> filtered = evaluated.stream()
-                .filter(candidate -> evaluatedBaseline == null
-                        || sameOc(candidate, evaluatedBaseline)
-                        || compareBusinessPriority(candidate, evaluatedBaseline, context, anchor) < 0)
+                .filter(candidate -> shouldKeepCandidate(candidate, evaluatedBaseline,
+                        hasBetterSameOcCandidate, context, anchor))
                 .toList();
         List<OcRecommendCandidate> sorted = sortCandidates(filtered, context, anchor);
         return withDisplayRatings(sorted, context, anchor);
+    }
+
+    /**
+     * 判断同队是否存在严格优于当前岗位的换岗候选。
+     */
+    private boolean hasBetterSameOcCandidate(List<OcRecommendCandidate> candidates,
+                                             OcRecommendCandidate baseline, OcRankContext context, int anchor) {
+        if (baseline == null) {
+            return false;
+        }
+        return candidates.stream()
+                .filter(candidate -> sameOc(candidate, baseline))
+                .anyMatch(candidate -> compareBusinessPriority(candidate, baseline, context, anchor) < 0);
+    }
+
+    /**
+     * 当前岗最佳时不再推荐同队反向换岗；存在更优换岗时，其余同队空位仍保留为备选。
+     */
+    private boolean shouldKeepCandidate(OcRecommendCandidate candidate, OcRecommendCandidate baseline,
+                                        boolean hasBetterSameOcCandidate, OcRankContext context, int anchor) {
+        if (baseline == null) {
+            return true;
+        }
+        if (sameOc(candidate, baseline)) {
+            return hasBetterSameOcCandidate;
+        }
+        return compareBusinessPriority(candidate, baseline, context, anchor) < 0;
     }
 
     /**

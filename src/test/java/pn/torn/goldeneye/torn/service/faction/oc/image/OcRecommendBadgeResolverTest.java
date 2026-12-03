@@ -14,7 +14,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
  * 推荐副标题徽章解析测试，聚焦评分分档、理由词表和未知兜底。
  *
  * @author Bai
- * @version 1.9.4
+ * @version 1.9.7
  * @since 2026.09.02
  */
 @DisplayName("推荐副标题徽章解析测试")
@@ -56,6 +56,10 @@ class OcRecommendBadgeResolverTest {
 
         badges = resolver.buildBadges(null, "3小时内停转、高成功率");
         assertEquals(2, badges.size());
+
+        badges = resolver.buildBadges(null, "队内换岗、高成功率");
+        assertEquals(TableCellBadgeToneEnum.INFO, toneOf(badges.get(0)));
+        assertEquals(TableCellBadgeToneEnum.INFO, toneOf(badges.get(1)));
 
         badges = resolver.buildBadges(null, "临时新增理由");
         assertEquals(TableCellBadgeToneEnum.NEUTRAL, toneOf(badges.getFirst()));

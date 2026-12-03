@@ -4,7 +4,7 @@
 - 文档类型：项目文件位置 知识库
 - 适用项目：Golden-Eye
 - 适用版本：1.2.0及以上
-- 最后更新：2026.11.02
+- 最后更新：2026.11.04
 - 维护人：Bai
 - 状态：有效
 
@@ -24,8 +24,9 @@
 │       ├── items/                                                                      # Torn物品价格与交易提醒知识库
 │       │   ├── item_price_festival_research.md                                         # 物品节日周期、净供给与异动研究证据
 │       │   ├── item_price_festival_item_candidates.md                                  # 八节日单物品正式候选/观察/排除完整研究清单(1.0)
-│       │   ├── item_price_alert_business_baseline.md                                   # VIP物品短窗/跨季节囤货/清货/异常提醒业务基线(1.2)
-│       │   └── item_price_alert_technical_design.md                                    # 物品双轨交易提醒逐文件技术方案与Review标准(1.2)
+│       │   ├── item_price_seasonal_recovery_research.md                                # 单物品跨季节恢复、Pack需求窗口及低波动物品退出评估(1.1)
+│       │   ├── item_price_alert_business_baseline.md                                   # VIP物品短窗/跨季节囤货/清货/异常提醒业务基线(1.3)
+│       │   └── item_price_alert_technical_design.md                                    # 物品双轨交易提醒逐文件技术方案与Review标准(1.3)
 │       ├── oc/                                                                         # Torn OC相关知识库
 │       │   ├── oc_delay_attribution_technical_design.md                                # OC延误归因（原因/时长/采样与验收基线）技术方案
 │       │   ├── oc_rate_table_html_migration_technical_design.md                        # 用户OC成功率表HTML迁移（五档色阶/双维星级/级别分组）技术方案(1.9.0)
