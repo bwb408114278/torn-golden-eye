@@ -15,20 +15,14 @@ import java.util.*;
 /**
  * 推荐评分与排序器。
  *
- * <p>先用核心岗非负ΔV确定最高胜任等级，再按主推荐、负边际后置、高等级后置分组。
- * 现有队伍不再按长期单位人天收益排序，而是先比较真实停转时间；同时间再比较等级、
- * 核心/大众、个人DAG边际和剩余空位。同一ocId内只按ΔV选坑，当前岗最佳时不推荐换岗，
- * 存在更优换岗时保留其他备选；同名不同队伍不得混用。</p>
- *
  * @author Bai
- * @version 1.9.7
+ * @version 1.9.8
  * @since 2026.10.23
  */
 @Component
 @RequiredArgsConstructor
 public class OcRecommendRanker {
     private static final int SCORE_SCALE = 2;
-    private static final int CORE_THRESHOLD = 65;
     private static final int MAIN_GROUP = 0;
     private static final int NEGATIVE_GROUP = 1;
     private static final int ABOVE_ANCHOR_GROUP = 2;
@@ -202,19 +196,51 @@ public class OcRecommendRanker {
      */
     private int compareBusinessPriority(OcRecommendCandidate left, OcRecommendCandidate right,
                                         OcRankContext context, int anchor) {
-        int groupCompare = Integer.compare(groupOf(left, anchor), groupOf(right, anchor));
+        int leftGroup = groupOf(left, anchor);
+        int rightGroup = groupOf(right, anchor);
+        int groupCompare = Integer.compare(leftGroup, rightGroup);
         if (groupCompare != 0) {
             return groupCompare;
         }
         if (sameOc(left, right)) {
-            return compareMarginal(left, right);
+            return compareSameOc(left, right, leftGroup);
         }
+        return compareCrossOc(left, right, context, leftGroup);
+    }
 
-        int timeCompare = compareReadyTime(left, right, context);
+    /**
+     * 同OC内比较：主推荐分组内核心岗优先于大众岗，其余分组内大众岗优先于核心岗。
+     *
+     * @param left  左侧候选
+     * @param right 右侧候选
+     * @param group 两个候选共同的业务分组编号
+     * @return 业务优先级比较结果
+     */
+    private int compareSameOc(OcRecommendCandidate left, OcRecommendCandidate right, int group) {
+        boolean leftCore = isCore(left);
+        boolean rightCore = isCore(right);
+        if (leftCore != rightCore) {
+            return group == MAIN_GROUP ? Boolean.compare(rightCore, leftCore) : Boolean.compare(leftCore, rightCore);
+        }
+        return compareMarginal(left, right);
+    }
+
+    /**
+     * 跨OC比较：先比真实停转时间，再比等级与核心属性，最后比边际与剩余空位。
+     *
+     * @param left    左侧候选
+     * @param right   右侧候选
+     * @param context 排序上下文
+     * @param group   两个候选共同的业务分组编号
+     * @return 业务优先级比较结果
+     */
+    private int compareCrossOc(OcRecommendCandidate left, OcRecommendCandidate right,
+                               OcRankContext context, int group) {
+        int timeCompare = compareReadyTime(left, right, context, group);
         if (timeCompare != 0) {
             return timeCompare;
         }
-        int tierCompare = Integer.compare(effectiveTier(right), effectiveTier(left));
+        int tierCompare = compareCrossOcTier(left, right, group);
         if (tierCompare != 0) {
             return tierCompare;
         }
@@ -228,15 +254,38 @@ public class OcRecommendRanker {
     }
 
     /**
-     * 比较真实停转时间；同rank跨OC的核心岗对大众岗享有8小时时间容差。
+     * 跨OC等级比较：主推荐分组用合成层级（核心岗相当于提高一级）降序；
+     * 其余分组先按真实rank降序，同rank时大众岗优先于核心岗。
+     *
+     * @param left  左侧候选
+     * @param right 右侧候选
+     * @param group 两个候选共同的业务分组编号
+     * @return 等级比较结果
+     */
+    private int compareCrossOcTier(OcRecommendCandidate left, OcRecommendCandidate right, int group) {
+        if (group == MAIN_GROUP) {
+            return Integer.compare(effectiveTier(right), effectiveTier(left));
+        }
+        int rankCompare = Integer.compare(rankOf(right), rankOf(left));
+        if (rankCompare != 0) {
+            return rankCompare;
+        }
+        return Boolean.compare(isCore(left), isCore(right));
+    }
+
+    /**
+     * 比较真实停转时间；核心岗8小时时间容差只在主推荐分组、同rank且一侧核心一侧大众时生效。
      *
      * @param left    左侧候选
      * @param right   右侧候选
      * @param context 排序上下文
+     * @param group   两个候选共同的业务分组编号
      * @return 较早者排在前面；已停转按实际停转先后比较
      */
-    private int compareReadyTime(OcRecommendCandidate left, OcRecommendCandidate right, OcRankContext context) {
-        boolean coreTolerance = Objects.equals(left.oc().getRank(), right.oc().getRank())
+    private int compareReadyTime(OcRecommendCandidate left, OcRecommendCandidate right,
+                                 OcRankContext context, int group) {
+        boolean coreTolerance = group == MAIN_GROUP
+                && Objects.equals(left.oc().getRank(), right.oc().getRank())
                 && isCore(left) != isCore(right);
         LocalDateTime leftTime = readyTimeOf(left, context);
         LocalDateTime rightTime = readyTimeOf(right, context);
@@ -266,8 +315,17 @@ public class OcRecommendRanker {
      * @return 等级与岗位类型合成的层级
      */
     private int effectiveTier(OcRecommendCandidate candidate) {
-        int rank = candidate.oc().getRank() == null ? 0 : candidate.oc().getRank();
-        return rank + (isCore(candidate) ? 1 : 0);
+        return rankOf(candidate) + (isCore(candidate) ? 1 : 0);
+    }
+
+    /**
+     * 读取候选OC等级，缺失时按0处理。
+     *
+     * @param candidate 候选岗位
+     * @return OC等级；为空时返回0
+     */
+    private int rankOf(OcRecommendCandidate candidate) {
+        return candidate.oc().getRank() == null ? 0 : candidate.oc().getRank();
     }
 
     /**
@@ -335,14 +393,13 @@ public class OcRecommendRanker {
     }
 
     /**
-     * 按岗位门槛判断候选是否为核心岗。
+     * 严格读取通用OC岗位表维护的核心标记，不再由帮派覆盖后的门槛推算。
      *
      * @param candidate 候选岗位
-     * @return 门槛不低于65时返回true
+     * @return 显式核心标记为true时返回true
      */
     private boolean isCore(OcRecommendCandidate candidate) {
-        return candidate.requirement().getPassRate() != null
-                && candidate.requirement().getPassRate() >= CORE_THRESHOLD;
+        return candidate.requirement() != null && Boolean.TRUE.equals(candidate.requirement().getIsCore());
     }
 
     /**

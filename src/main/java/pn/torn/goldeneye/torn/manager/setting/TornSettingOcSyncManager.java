@@ -31,7 +31,7 @@ import java.util.Map;
  * 当前单实例部署契约下仅用JVM共享锁收敛并发，不引入分布式锁或数据库唯一约束。</p>
  *
  * @author Bai
- * @version 1.5.1
+ * @version 1.9.8
  * @since 2026.08.29
  */
 @Component
@@ -255,7 +255,7 @@ public class TornSettingOcSyncManager {
     }
 
     /**
-     * 构造单个岗位目录默认值。
+     * 构造单个岗位目录默认值：非核心岗且无推荐标尺，交由人工或迁移脚本校准。
      *
      * @param ocName   OC名称
      * @param rank     OC级别
@@ -272,6 +272,8 @@ public class TornSettingOcSyncManager {
         slotSetting.setPassRate(DEFAULT_SLOT_PASS_RATE);
         slotSetting.setPriority(DEFAULT_SLOT_PRIORITY);
         slotSetting.setBestSuccess(DEFAULT_BEST_SUCCESS);
+        slotSetting.setIsCore(Boolean.FALSE);
+        slotSetting.setBenchmarkPassRate(null);
         return slotSetting;
     }
 

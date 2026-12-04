@@ -7,21 +7,22 @@
 - **适用功能：** `OC推荐` / `OC分配`
 - **关联业务基线：** `.ai/knowledge/oc/oc_recommend_mixing_baseline.md`
 - **前置技术方案：** `.ai/knowledge/oc/oc_recommend_mixing_technical_design.md`
-- **设计状态：** v0.10 同队真实换岗与理由修复已实施并完成聚焦、Simon及6帮真实回放验证；待技术专家 Review
+- **设计状态：** v0.11 核心标记与推荐标尺解耦、同队/跨队核心大众分层修正已实施并完成聚焦单测与三帮只读回放；待技术专家 Review
 - **风险等级：** L3（收益口径、成员资源占用、链式人天、配置表新增）
 - **维护纪律：** 每轮结论必须写回；被推翻的试算不得继续冒充当前口径
 
 ### 1.1 当前版本结论（先读这里）
 
 1. **替补标尺不按历史填充中位数，不按 `slot_short_code` 合并。** 每个具体 `slot_code` 独立取值。
-2. **7/8 级：核心岗门槛 +5，大众岗门槛 +10；9 级：直接使用门槛；上限 85。** 核心/大众只看门槛：≥65 核心，≤60 大众。
+2. **（v0.11 修订）核心标记与推荐标尺改为 `torn_setting_oc_slot` 显式维护（`is_core` + `benchmark_pass_rate`），与准入门槛彻底解耦，帮派覆盖表只覆盖 `pass_rate`、不改写核心标记和标尺。** 整 5 分档初值：r7 核心 70 / 大众 65（WoO Engineer#1 70）；r8 核心 70 / 大众 70（StD Driver#1 65）；r9 核心 70 / 大众 65；r10 核心 65 / 大众 60；r1~6 非核心且标尺为 NULL。
 3. DAG 继续使用逐岗位真实结构；两个同名短码的不同坑位不得合并，因为它们参与的 CHECK、路径和边际敏感度不同。
-4. `ΔV` 负责最高胜任层级锚定、同时间同rank同岗位类型时的跨OC决胜，以及同一 `ocId` 内选坑；不得把全池直接按ΔV金额排序。
+4. `ΔV` 负责最高胜任层级锚定、同时间同rank同岗位类型时的跨OC决胜，以及同一 `ocId` 同类岗位内选坑；不得把全池直接按ΔV金额排序。
 5. 现有队伍跨OC先比较真实 `readyTime`，长期单位人天产出×紧迫度仅留诊断。有效层级为 `rank+核心标记`，7级核心与8级大众同层；同rank核心岗有8小时容差，新队位于2~3小时。
 6. v0.8三名真实用户全空场景首选变为：3359579 → CP `Imitator#1`；2554043 → Hostile `Muscle#1`；3973672 → WoO `Looter#1`。这些变化分别由跨OC ΔV、同ocId ΔV和同时间ΔV驱动，旧首选保留在第7章作历史对照。
 7. 生产推荐与分配已接入同一套 DAG 边际和排序；`OcBannedNoticeService`、`OC新队` 规划器和分钱系数表未修改。
 8. v0.9在严格准入后增加大锅饭候选分层：有可填大锅饭岗位时只看这些候选，没有才下探；非大锅饭当前队不阻挡跳入大锅饭，后续DAG与排序不变。
 9. v0.10同队换岗先把原岗还原为标尺空位，再比较保持与真实移动；当前最佳/并列不推荐，存在更优换岗才保留备选。同队不比较readyTime，理由写“队内换岗”。
+10. v0.11同OC内不再允许大众岗在主推荐区凭低标尺红利反超核心岗：`MAIN_GROUP` 内先核心后大众再按ΔV；`NEGATIVE_GROUP`（及 `ABOVE_ANCHOR_GROUP`）内同OC与跨OC均大众优先于核心且取消跨OC 8小时核心容差。
 
 ### 1.2 修订记录
 
@@ -33,6 +34,7 @@
 | **v0.8** | **2026-10-29** | **生产时间场景驱动重构：撤销R6跨OC主排序；真实readyTime优先，核心同rank容差8h，新队2~3h；有效层级=rank+核心；同时间同层级用ΔV，同ocId按ΔV选坑；空位数只做时间并列决胜；展示分支持并列；分配推进24h进入下一人排序；长期基线v2.9同步** |
 | **v0.9** | **2026-10-31** | **shimri低级队实例驱动候选分层：严格准入后优先大锅饭，无可填大锅饭岗位才下探；推荐与分配一致；非大锅饭baseline在有大锅饭候选时清除；shimri真实回放转为7级WoO/BftP；长期基线v2.10同步** |
 | **v0.10** | **2026-11-03** | **Simon同队往返实例驱动真实移动：原岗腾空并与换岗共用DAG基准；当前最佳不推荐，有更优换岗才留备选；Thief#2公平实测优于Muscle#3且生产入口不再反推；同队理由改为队内换岗；长期基线v2.11同步** |
+| **v0.11** | **2026-12-04** | **BftP核心/大众错配与多帮派覆盖漂移驱动解耦：`torn_setting_oc_slot` 新增 `is_core` 与 `benchmark_pass_rate`（整5分档初值，帮派表仅覆写准入门槛）；`OcFlowSubstitutePolicy` 与 `OcRecommendRanker` 改为严格读显式字段；同OC主推荐区核心优先、负边际区同/跨OC均大众优先且取消核心8h容差；长期基线v2.12、技术方案v1.10同步** |
 
 ---
 
@@ -125,13 +127,14 @@ Rpositive = 存在“任意岗位且 ΔV >= 0”候选的最高 tier
 
 ### 3.5 每组内部排序
 
-**同一 `ocId` 内：**
+**同一 `ocId` 内（v0.11 修订）：**
 
 ```text
-ΔV 降序 → 相同则业务并列 → slotId仅作稳定输出
+MAIN_GROUP：核心岗优先于大众岗 → 同类岗位内 ΔV 降序 → 相同则业务并列 → slotId仅作稳定输出
+NEGATIVE_GROUP / ABOVE_ANCHOR_GROUP：大众岗优先于核心岗 → 同类岗位内 ΔV 降序 → 相同则业务并列
 ```
 
-大众岗可凭更高ΔV反超核心岗；同名不同 `ocId` 是不同队伍，不能套用这条队内规则。
+撤销原「同OC内大众岗可凭更高ΔV反超核心岗」；同名不同 `ocId` 是不同队伍，跨OC在 `NEGATIVE_GROUP` 下亦取消核心8小时容差且同时间同rank大众优先于核心。
 
 **不同 `ocId` 之间：**
 
@@ -436,6 +439,13 @@ v0.7 实施后又完成两项真实只读验证：
 4. 56个聚焦测试通过；全量测试 **1378项、0失败、0错误、12个跳过**。
 5. Simon当前Thief#2的真实生产入口回放返回空且 `currentScore` 非空，指令层可恢复“当前加入岗位已是最佳选择”，不再推荐回Muscle#3。6帮53条推荐与12次分配回放通过，最大单次109ms。
 6. 未执行数据库写操作，未改跨队readyTime排序、DAG图、巡检、OC新队规划器和分钱系数表。
+
+### 9.7 v0.11 核心标记与推荐标尺解耦实施与验证
+
+1. 新增幂等 Liquibase 迁移 `1.9.7/oc-slot-benchmark.yaml`（并在 master 注册）：`torn_setting_oc_slot` 增加 `is_core`（BOOLEAN NOT NULL DEFAULT FALSE）与 `benchmark_pass_rate`（INTEGER），按整 5 分档精确初始化 7/8/9/10 级全部 67 个岗位（r7 核70/众65、WoO Engineer#1 70；r8 核70/众70、StD Driver#1 65；r9 核70/众65；r10 核65/众60）。
+2. `TornSettingOcSlotDO` 增加 `isCore`、`benchmarkPassRate`，`overridePassRate` 仅覆盖准入门槛并原样保留二者；`TornSettingOcSlotMapper.xml` 与 `TornSettingOcSyncManager` 同步默认值（非核心、无标尺）。
+3. `OcFlowSubstitutePolicy` 改读显式 `benchmarkPassRate`（null 或越界返回 null）；`OcRecommendRanker` 严格读显式 `isCore`，并在 `MAIN_GROUP` 同 OC 内先核心后大众、`NEGATIVE_GROUP`（及 `ABOVE_ANCHOR_GROUP`）同/跨 OC 均大众优先于核心且禁用跨 OC 核心 8 小时容差。
+4. 聚焦单元测试 69/69 通过（含新增核心/大众/负边际/解耦/覆盖保留用例）；PN (`20465`)、NOV (`16335`)、BSU (`11796`) 全员 279 人只读 A/B 回放验证通过；未直接执行数据库写操作，待 Liquibase 迁移落库后可执行库依赖回放。
 
 ---
 

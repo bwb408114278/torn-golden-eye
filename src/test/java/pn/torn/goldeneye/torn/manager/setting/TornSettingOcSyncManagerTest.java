@@ -32,11 +32,8 @@ import static org.mockito.Mockito.*;
 /**
  * OC设置目录自动同步单元测试。
  *
- * <p>仅验证构造与编排：缺失目录默认字段、已存在同rank跳过、rank漂移告警、
- * 无效输入不插入、多实例仅取首个完整模板；不以源码字符串断言XML或事务注解。</p>
- *
  * @author Bai
- * @version 1.5.1
+ * @version 1.9.8
  * @since 2026.08.29
  */
 @ExtendWith(MockitoExtension.class)
@@ -83,6 +80,10 @@ class TornSettingOcSyncManagerTest {
         assertEquals(List.of("MUS", "MUS", "WEA"), slots.stream().map(TornSettingOcSlotDO::getSlotShortCode).toList());
         assertTrue(slots.stream().allMatch(s -> s.getPassRate() == 60 && s.getPriority() == 0
                 && s.getBestSuccess().compareTo(BigDecimal.ZERO) == 0));
+        assertTrue(slots.stream().allMatch(s -> Boolean.FALSE.equals(s.getIsCore())),
+                "自动补齐的新岗位默认不属于核心岗");
+        assertTrue(slots.stream().allMatch(s -> s.getBenchmarkPassRate() == null),
+                "自动补齐的新岗位默认没有推荐标尺");
         verify(settingOcManager).refreshCache();
         verify(settingOcSlotManager).refreshCache();
     }

@@ -25,7 +25,7 @@ import static org.assertj.core.api.Assertions.assertThat;
  * 推荐评分排序器测试：覆盖开动紧迫度、单位人天产出、非负评分、稀缺度不参与评分与确定性决胜。
  *
  * @author Bai
- * @version 1.9.7
+ * @version 1.9.8
  * @since 2026.10.25
  */
 @DisplayName("推荐评分排序器测试")
@@ -357,33 +357,98 @@ class OcRecommendRankerTest {
     }
 
     @Test
-    @DisplayName("同ocId按ΔV选坑且相同边际并列")
-    void sameOc_shouldUseMarginalWithoutCoreOverride() {
-        OcRecommendCandidate muscle = marginal(candidate(1L, 11L, "BTB", 8, "Muscle#1",
-                266_935_000L, 6, now.plusHours(1)), "0", 65);
-        OcRecommendCandidate thief = marginal(candidate(1L, 12L, "BTB", 8, "Thief#1",
-                267_833_000L, 6, now.plusHours(1)), "898481", 60);
-        List<OcRecommendCandidate> thiefFirst = ranker.rank(List.of(muscle, thief), null,
+    @DisplayName("同OC主推荐分组：核心岗优先于大众岗，同类岗位仍按ΔV降序且同ΔV并列")
+    void sameOcMainGroup_shouldPreferCoreThenMarginal() {
+        OcRecommendCandidate coreMuscle = marginal(candidate(1L, 11L, "Blast from the Past", 7, "Muscle#1",
+                114_781_000L, 6, now.plusHours(1)), "0", 65);
+        OcRecommendCandidate publicHacker = marginal(candidate(1L, 12L, "Blast from the Past", 7, "Hacker#1",
+                114_781_000L, 6, now.plusHours(1)), "5000000", 55);
+        List<OcRecommendCandidate> coreFirst = ranker.rank(List.of(publicHacker, coreMuscle), null,
                 context(List.of(), Map.of(1L, 2)));
-        assertThat(thiefFirst.getFirst().slot().getId()).as("大众Thief凭更高ΔV反超核心Muscle").isEqualTo(12L);
+        assertThat(coreFirst).extracting(row -> row.slot().getId())
+                .as("核心岗ΔV更低仍优先于大众岗").containsExactly(11L, 12L);
 
-        OcRecommendCandidate best = marginal(candidate(2L, 21L, "BftP", 7, "Muscle#1",
-                114_781_000L, 6, now.plusHours(1)), "11836831", 65);
-        OcRecommendCandidate middle = marginal(candidate(2L, 22L, "BftP", 7, "Bomber#1",
-                112_676_000L, 6, now.plusHours(1)), "9732475", 65);
-        OcRecommendCandidate last = marginal(candidate(2L, 23L, "BftP", 7, "Engineer#1",
-                111_583_000L, 6, now.plusHours(1)), "8639585", 65);
-        List<OcRecommendCandidate> ranked = ranker.rank(List.of(last, best, middle), null,
-                context(List.of(), Map.of(2L, 3)));
-        assertThat(ranked).extracting(row -> row.slot().getId()).containsExactly(21L, 22L, 23L);
+        OcRecommendCandidate betterCore = marginal(candidate(1L, 13L, "Blast from the Past", 7, "Bomber#1",
+                114_781_000L, 6, now.plusHours(1)), "9000000", 65);
+        List<OcRecommendCandidate> coreOrdered = ranker.rank(List.of(coreMuscle, betterCore), null,
+                context(List.of(), Map.of(1L, 2)));
+        assertThat(coreOrdered).extracting(row -> row.slot().getId())
+                .as("核心对核心按ΔV降序").containsExactly(13L, 11L);
 
-        OcRecommendCandidate equalPublic = marginal(candidate(3L, 32L, "BTB", 8, "Muscle#2",
-                266_935_000L, 6, now.plusHours(1)), "0", 60);
-        OcRecommendCandidate equalCore = marginal(candidate(3L, 31L, "BTB", 8, "Muscle#1",
+        OcRecommendCandidate publicLowMarginal = marginal(candidate(1L, 15L, "Blast from the Past", 7, "Picklock#1",
+                114_781_000L, 6, now.plusHours(1)), "1000000", 55);
+        List<OcRecommendCandidate> publicOrdered = ranker.rank(List.of(publicLowMarginal, publicHacker), null,
+                context(List.of(), Map.of(1L, 2)));
+        assertThat(publicOrdered).extracting(row -> row.slot().getId())
+                .as("大众对大众按ΔV降序").containsExactly(12L, 15L);
+
+        OcRecommendCandidate tieCore = marginal(candidate(1L, 14L, "Blast from the Past", 7, "Engineer#1",
+                114_781_000L, 6, now.plusHours(1)), "0", 65);
+        List<OcRecommendCandidate> tied = ranker.rank(List.of(tieCore, coreMuscle), null,
+                context(List.of(), Map.of(1L, 2)));
+        assertThat(tied).extracting(row -> row.score().rating())
+                .as("同类岗位同ΔV并列").containsOnly(tied.getFirst().score().rating());
+    }
+
+    @Test
+    @DisplayName("同OC核心未达基准而大众达基准：大众岗优先")
+    void sameOcNegativeCoreAndMainPublic_shouldPreferPublic() {
+        OcRecommendCandidate anchorCore = marginal(candidate(9L, 91L, "Break the Bank", 8, "Muscle#1",
                 266_935_000L, 6, now.plusHours(1)), "0", 65);
-        List<OcRecommendCandidate> equal = ranker.rank(List.of(equalPublic, equalCore), null,
-                context(List.of(), Map.of(3L, 2)));
-        assertThat(equal).extracting(row -> row.score().rating()).containsOnly(equal.getFirst().score().rating());
+        OcRecommendCandidate negativeCore = marginal(candidate(1L, 11L, "Blast from the Past", 7, "Muscle#1",
+                114_781_000L, 6, now.plusHours(1)), "-1", 65);
+        OcRecommendCandidate mainPublic = marginal(candidate(1L, 12L, "Blast from the Past", 7, "Hacker#1",
+                114_781_000L, 6, now.plusHours(1)), "1", 55);
+
+        List<OcRecommendCandidate> ranked = ranker.rank(List.of(negativeCore, mainPublic, anchorCore), null,
+                context(List.of(), Map.of(1L, 2, 9L, 1)));
+
+        assertThat(ranked.getFirst().slot().getId()).isEqualTo(91L);
+        assertThat(ranked).extracting(row -> row.slot().getId())
+                .as("不把刚过门槛的核心岗排在达基准大众岗之前").containsSubsequence(12L, 11L);
+    }
+
+    @Test
+    @DisplayName("同OC核心与大众均未达基准：无论ΔV高低大众岗优先")
+    void sameOcBothNegative_shouldPreferPublic() {
+        OcRecommendCandidate coreHighMarginal = marginal(candidate(1L, 11L, "Blast from the Past", 7, "Muscle#1",
+                114_781_000L, 6, now.plusHours(1)), "-1", 65);
+        OcRecommendCandidate publicLowMarginal = marginal(candidate(1L, 12L, "Blast from the Past", 7, "Hacker#1",
+                114_781_000L, 6, now.plusHours(1)), "-5", 55);
+
+        List<OcRecommendCandidate> ranked = ranker.rank(List.of(coreHighMarginal, publicLowMarginal), null,
+                context(List.of(), Map.of(1L, 2)));
+
+        assertThat(ranked).extracting(row -> row.slot().getId()).containsExactly(12L, 11L);
+    }
+
+    @Test
+    @DisplayName("跨OC负边际分组：取消核心时间容差且同等级大众岗优先")
+    void crossOcNegativeGroup_shouldDropCoreTolerance() {
+        OcRecommendCandidate core = marginal(candidate(1L, 11L, "Break the Bank", 8, "Muscle#1",
+                266_935_000L, 6, now.plusHours(4)), "-1", 65);
+        OcRecommendCandidate publicSlot = marginal(candidate(2L, 21L, "Ship Happens", 8, "Hustler#1",
+                130_671_000L, 5, now.plusHours(1)), "-1", 60);
+
+        assertFirst(2L, Map.of(1L, 1, 2L, 1), "较晚核心不得压过较早大众", core, publicSlot);
+
+        core.oc().setReadyTime(now.plusHours(1));
+        assertFirst(2L, Map.of(1L, 1, 2L, 1), "同时间同等级大众岗优先", core, publicSlot);
+    }
+
+    @Test
+    @DisplayName("核心身份只读显式标记，与准入成功率无关")
+    void coreIdentity_shouldFollowExplicitFlag() {
+        OcRecommendCandidate lowThresholdCore = marginal(candidate(1L, 11L, "Blast from the Past", 7, "Muscle#1",
+                114_781_000L, 6, now.plusHours(1)), "0", 60, true);
+        OcRecommendCandidate highThresholdPublic = marginal(candidate(1L, 12L, "Blast from the Past", 7, "Hacker#1",
+                114_781_000L, 6, now.plusHours(1)), "5000000", 69, false);
+
+        List<OcRecommendCandidate> ranked = ranker.rank(List.of(highThresholdPublic, lowThresholdCore), null,
+                context(List.of(), Map.of(1L, 2)));
+
+        assertThat(ranked).extracting(row -> row.slot().getId())
+                .as("60%显式核心优先于69%大众").containsExactly(11L, 12L);
     }
 
     @Test
@@ -501,8 +566,30 @@ class OcRecommendRankerTest {
         assertThat(ranked.getFirst().oc().getId()).as(scenario).isEqualTo(expectedOcId);
     }
 
+    /**
+     * 构造带DAG边际的候选，核心身份按显式标记写入（门槛不低于65视为核心）。
+     *
+     * @param candidate 候选
+     * @param value     ΔV字符串
+     * @param threshold 准入门槛成功率
+     * @return 写入ΔV与显式核心标记的候选
+     */
     private OcRecommendCandidate marginal(OcRecommendCandidate candidate, String value, int threshold) {
+        return marginal(candidate, value, threshold, threshold >= 65);
+    }
+
+    /**
+     * 构造带DAG边际的候选，核心身份由调用方显式指定。
+     *
+     * @param candidate 候选
+     * @param value     ΔV字符串
+     * @param threshold 准入门槛成功率
+     * @param core      是否核心岗
+     * @return 写入ΔV、准入门槛与显式核心标记的候选
+     */
+    private OcRecommendCandidate marginal(OcRecommendCandidate candidate, String value, int threshold, boolean core) {
         candidate.requirement().setPassRate(threshold);
+        candidate.requirement().setIsCore(core);
         return candidate.withMarginalValue(new BigDecimal(value));
     }
 
