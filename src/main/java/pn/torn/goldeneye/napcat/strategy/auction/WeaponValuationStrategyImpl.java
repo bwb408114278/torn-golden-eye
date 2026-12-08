@@ -38,7 +38,7 @@ import java.util.*;
  *
  * <p>支持两种输入形态：
  * 1) 内部滚动短ID直查：{@code g#武器估价#105}；
- * 2) 井号分隔手工输入：{@code g#武器估价#武器#伤害#命中[#特效1:值[#特效2:值]]}。
+ * 2) 井号分隔手工输入：{@code g#武器估价#武器#伤害#命中#特效1:值[#特效2:值]}。
  * 输出采用图文混发：文本展示模型参考价与强度，图片附带本地历史库同类成交前10条参考。</p>
  *
  * @author Bai
@@ -52,6 +52,12 @@ public class WeaponValuationStrategyImpl extends SmthMsgStrategy {
      * 附带历史同类成交参考最大条数
      */
     private static final int HISTORY_REFERENCE_LIMIT = 10;
+
+    /**
+     * 白板武器拦截提示文案
+     */
+    private static final String WHITEBOARD_REJECT_MSG =
+            "白板武器无法上架拍卖行，请至少填写 1 个特效，例: g#" + BotCommands.WEAPON_VALUATION + "#arma#70#65#spec:15";
 
     private final WeaponValuationModelLoader modelLoader;
     private final WeaponValuationEngine valuationEngine;
@@ -105,7 +111,10 @@ public class WeaponValuationStrategyImpl extends SmthMsgStrategy {
         if (parts.length == 1 && NumberUtils.isInt(parts[0].trim())) {
             return resolveByShortId(Integer.parseInt(parts[0].trim()));
         }
-        if (parts.length < 3 || parts.length > 5) {
+        if (parts.length == 3) {
+            throw new BizException(WHITEBOARD_REJECT_MSG);
+        }
+        if (parts.length < 4 || parts.length > 5) {
             throw new BizException("参数格式有误，示例: g#" + BotCommands.WEAPON_VALUATION
                     + "#arma#70#65#spec:15#ass:70 或 g#" + BotCommands.WEAPON_VALUATION + "#编号");
         }
@@ -131,13 +140,16 @@ public class WeaponValuationStrategyImpl extends SmthMsgStrategy {
             throw new BizException("#" + shortId + " " + ongoing.getItemName() + " 不是武器，模型仅支持武器估价");
         }
         WeaponValuationInput input = paramResolver.toValuationInput(ongoing);
+        if (input.bonuses().isEmpty()) {
+            throw new BizException("#" + shortId + " " + ongoing.getItemName() + " 无武器特效，暂不支持估价");
+        }
         return new ResolvedRequest(input, buildOngoingContext(ongoing));
     }
 
     /**
      * 按井号分隔的手工面板参数解析估价请求。
      *
-     * @param parts 拆段后的参数数组（长度 3..5）
+     * @param parts 拆段后的参数数组（长度 4..5）
      * @param model 已加载的估值模型
      * @return 解析后的估价请求
      */
@@ -146,13 +158,16 @@ public class WeaponValuationStrategyImpl extends SmthMsgStrategy {
         BigDecimal damage = parsePositiveDecimal(parts[1], "伤害");
         BigDecimal accuracy = parsePositiveDecimal(parts[2], "命中");
         List<WeaponValuationBonusInput> bonuses = parseManualBonuses(parts);
+        if (bonuses.isEmpty()) {
+            throw new BizException(WHITEBOARD_REJECT_MSG);
+        }
         WeaponValuationInput input = new WeaponValuationInput(
                 weaponName, TornConstants.ITEM_TYPE_WEAPON, damage, accuracy, bonuses);
         return new ResolvedRequest(input, null);
     }
 
     /**
-     * 解析手工输入中的 0~2 条 {@code 特效:数值} 参数。
+     * 解析手工输入中的 1~2 条 {@code 特效:数值} 参数。
      *
      * @param parts 参数数组
      * @return 解析后的特效列表
@@ -290,10 +305,9 @@ public class WeaponValuationStrategyImpl extends SmthMsgStrategy {
      */
     private static String buildFormatIntroMsg() {
         return "武器估价格式:\n"
-                + "1) 手工输入: g#" + BotCommands.WEAPON_VALUATION + "#武器#伤害#命中[#特效1:值[#特效2:值]]\n"
+                + "1) 手工输入: g#" + BotCommands.WEAPON_VALUATION + "#武器#伤害#命中#特效1:值[#特效2:值]\n"
                 + "   例: g#" + BotCommands.WEAPON_VALUATION + "#arma#70#65#spec:15#ass:70\n"
                 + "   例: g#" + BotCommands.WEAPON_VALUATION + "#阿玛#75.2#58.1#回E:16\n"
-                + "   例: g#" + BotCommands.WEAPON_VALUATION + "#KDC#68.5#65.0 (白板)\n"
                 + "2) 在拍编号直查: g#" + BotCommands.WEAPON_VALUATION + "#编号\n"
                 + "   例: g#" + BotCommands.WEAPON_VALUATION + "#105 (编号见 g#" + BotCommands.AUCTION_CURRENT + ")";
     }

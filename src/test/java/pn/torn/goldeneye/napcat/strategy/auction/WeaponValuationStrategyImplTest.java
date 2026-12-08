@@ -68,21 +68,36 @@ class WeaponValuationStrategyImplTest {
         assertEquals(2, reply.size());
         TextQqMsg textMsg = assertInstanceOf(TextQqMsg.class, reply.get(0));
         assertInstanceOf(ImageQqMsg.class, reply.get(1));
-        assertTrue(textMsg.getData().text().contains("ArmaLite M-15A4"));
-        assertTrue(textMsg.getData().text().contains("参考价"));
-        assertTrue(textMsg.getData().text().contains("2026-11-18"));
+        String text = textMsg.getData().text();
+        assertTrue(text.contains("【武器估值】ArmaLite M-15A4"));
+        assertTrue(text.contains("伤害：70，命中：65，品质：橙色"));
+        assertTrue(text.contains("特效 Specialist 15%，Assassinate 70%"));
+        assertTrue(text.contains("参考价：1.96b (1,955,721,349)，价格范围（1.53b – 2.34b）"));
+        assertTrue(text.contains("预计 10.59 回合战胜对手"));
+        assertTrue(text.contains("参考价仅为模型估算，不是权威定价"));
+        assertFalse(text.contains("2026-11-18"));
         verify(auctionDao).queryRecentByWeaponAndDualBonus("ArmaLite M-15A4", "Specialist", "Assassinate", 10);
     }
 
     @Test
-    @DisplayName("手工白板武器估价仅返回文本，不查询历史表也不出空图")
-    void handle_whiteboard_returnsTextOnly() {
-        List<? extends QqMsgParam<?>> reply = strategy.handle(100L, new QqRecMsgSender(), "KDC#68.5#65.0");
+    @DisplayName("白板武器输入（手工与短ID）在策略入口被拒绝估价")
+    void handle_whiteboard_throwsBizException() {
+        QqRecMsgSender sender = new QqRecMsgSender();
+        BizException manualEx = assertThrows(BizException.class,
+                () -> strategy.handle(100L, sender, "KDC#68.5#65.0"));
+        assertTrue(manualEx.getMsg().contains("白板"));
+        assertThrows(BizException.class, () -> strategy.handle(100L, sender, "KDC#68.5#65.0#"));
 
-        assertEquals(1, reply.size());
-        TextQqMsg textMsg = assertInstanceOf(TextQqMsg.class, reply.getFirst());
-        assertTrue(textMsg.getData().text().contains("Kodachi"));
-        assertTrue(textMsg.getData().text().contains("白板"));
+        TornAuctionOngoingDO whiteboardOngoing = new TornAuctionOngoingDO();
+        whiteboardOngoing.setShortId(106);
+        whiteboardOngoing.setItemType("Weapon");
+        whiteboardOngoing.setItemName("Kodachi");
+        whiteboardOngoing.setItemDamage(new BigDecimal("68.50"));
+        whiteboardOngoing.setItemAccuracy(new BigDecimal("65.00"));
+        when(ongoingDao.queryByShortId(106)).thenReturn(whiteboardOngoing);
+
+        BizException ongoingEx = assertThrows(BizException.class, () -> strategy.handle(100L, sender, "106"));
+        assertTrue(ongoingEx.getMsg().contains("无武器特效"));
         verify(renderer, never()).render(any());
     }
 
