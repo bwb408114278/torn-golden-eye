@@ -35,9 +35,35 @@ public record WeaponValuationModel(
         Map<String, Double> duals,
         Set<String> weakSet,
         TtkParams ttk,
-        Map<String, List<double[]>> effpct,
+        Map<String, List<DoublePair>> effpct,
         Map<String, ModelEntry> modelsByName,
         Map<String, EffectEntry> effectsByName) {
+
+    /**
+     * 不可变二元数值对（用于分位点、铰链点与档位区间，消除可变数组共享风险）。
+     *
+     * @param first  第一个数值（横坐标/拐点/下界）
+     * @param second 第二个数值（分位/系数/上界）
+     */
+    public record DoublePair(
+            double first,
+            double second) {
+    }
+
+    /**
+     * 不可变 TTK 特效修正系数（常数项、一次项、二次项、白板对数项）。
+     *
+     * @param c0 常数项
+     * @param c1 一次项系数
+     * @param c2 二次项系数（模型缺失时为 0）
+     * @param c3 白板对数 TTK 交互项系数（模型缺失时为 0）
+     */
+    public record TtkEffectCoef(
+            double c0,
+            double c1,
+            double c2,
+            double c3) {
+    }
 
     /**
      * 全局回归系数
@@ -77,7 +103,7 @@ public record WeaponValuationModel(
             double b0,
             double time,
             double gu,
-            List<double[]> gh,
+            List<DoublePair> gh,
             double pctl,
             double pctl50,
             double pctl80,
@@ -151,7 +177,7 @@ public record WeaponValuationModel(
             double er,
             Map<String, Double> p12,
             Map<String, Double> model,
-            Map<String, double[]> eff) {
+            Map<String, TtkEffectCoef> eff) {
     }
 
     /**
@@ -177,10 +203,10 @@ public record WeaponValuationModel(
             double u,
             double doValue,
             double ttkM,
-            List<double[]> h,
+            List<DoublePair> h,
             Map<String, Double> ef,
-            List<double[]> dmP,
-            List<double[]> acP) {
+            List<DoublePair> dmP,
+            List<DoublePair> acP) {
     }
 
     /**
@@ -199,12 +225,12 @@ public record WeaponValuationModel(
     public record EffectEntry(
             String name,
             String cls,
-            Map<String, double[]> tiers,
+            Map<String, DoublePair> tiers,
             double b1,
             double s1,
             Double b2,
             Double s2,
-            List<double[]> p1,
-            List<double[]> p2) {
+            List<DoublePair> p1,
+            List<DoublePair> p2) {
     }
 }

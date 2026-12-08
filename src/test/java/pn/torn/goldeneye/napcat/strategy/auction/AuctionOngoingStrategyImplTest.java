@@ -1,6 +1,5 @@
 package pn.torn.goldeneye.napcat.strategy.auction;
 
-import com.fasterxml.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import pn.torn.goldeneye.napcat.receive.msg.QqRecMsgSender;
@@ -63,7 +62,7 @@ class AuctionOngoingStrategyImplTest {
         item.setSnapshotTime(LocalDateTime.now());
         when(ongoingDao.queryOngoingList(any(), any(), eq(30))).thenReturn(List.of(item));
 
-        WeaponValuationModelLoader loader = new WeaponValuationModelLoader(new ObjectMapper());
+        WeaponValuationModelLoader loader = new WeaponValuationModelLoader();
         WeaponValuationEngine engine = new WeaponValuationEngine(loader);
         WeaponValuationFormatter formatter = new WeaponValuationFormatter();
         TableImageRenderer renderer = mock(TableImageRenderer.class);

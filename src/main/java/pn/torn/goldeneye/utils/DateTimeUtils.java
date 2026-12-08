@@ -12,11 +12,15 @@ import java.util.concurrent.TimeUnit;
  * 时间工具类
  *
  * @author Bai
- * @version 1.6.3
+ * @version 1.9.9
  * @since 2025.07.29
  */
 @NoArgsConstructor(access = AccessLevel.NONE)
 public class DateTimeUtils {
+    /**
+     * 系统默认时区（东八区，与Torn时间戳转换口径一致）
+     */
+    public static final ZoneId DEFAULT_ZONE = ZoneId.of("Asia/Shanghai");
     /**
      * Torn日切换偏移小时数（Torn日在UTC 00:00切换，即北京时间08:00）
      */

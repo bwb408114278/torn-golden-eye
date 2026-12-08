@@ -1,6 +1,5 @@
 package pn.torn.goldeneye.napcat.strategy.user;
 
-import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Component;
 import org.springframework.util.CollectionUtils;
@@ -56,29 +55,14 @@ public class AuctionHistoryStrategyImpl extends SmthMsgStrategy {
         }
 
         AuctionFilterQuery query = paramResolver.parseFilterQuery(msg);
-        List<String> bonus = query.bonus();
-        int bonusValue = query.bonusValue();
-
-        Page<TornAuctionDO> auctionPage = auctionDao.lambdaQuery()
-                .and(!bonus.isEmpty() || bonusValue > 0, wrapper -> wrapper.or(
-                                w -> w.in(!bonus.isEmpty(), TornAuctionDO::getBonus1Title, bonus)
-                                        .and(bonusValue > 0, w2 ->
-                                                w2.ge(TornAuctionDO::getBonus1Value, bonusValue)))
-                        .or(w -> w.in(!bonus.isEmpty(), TornAuctionDO::getBonus2Title, bonus)
-                                .and(bonusValue > 0, w2 ->
-                                        w2.ge(TornAuctionDO::getBonus2Value, bonusValue))))
-                .in(!query.itemName().isEmpty(), TornAuctionDO::getItemName, query.itemName())
-                .eq(StringUtils.hasText(query.rarity()), TornAuctionDO::getItemRarity, query.rarity())
-                .eq(StringUtils.hasText(query.category()), TornAuctionDO::getWeaponCategory, query.category())
-                .orderByDesc(TornAuctionDO::getFinishTime)
-                .page(new Page<>(1, PAGE_SIZE));
-        if (CollectionUtils.isEmpty(auctionPage.getRecords())) {
+        List<TornAuctionDO> records = auctionDao.queryHistoryList(query, PAGE_SIZE);
+        if (CollectionUtils.isEmpty(records)) {
             return super.buildTextMsg("未找到拍卖历史记录");
         }
 
         String title = "最近" + paramResolver.buildTitleSegment(query) + "的拍卖成交记录";
-        String footer = "共 " + auctionPage.getRecords().size() + " 条成交记录 · 按成交时间倒序";
-        TableDocument document = tableAssembler.buildHistoryDocument(title, auctionPage.getRecords(), footer);
+        String footer = "共 " + records.size() + " 条成交记录 · 按成交时间倒序";
+        TableDocument document = tableAssembler.buildHistoryDocument(title, records, footer);
         return super.buildImageMsg(tableImageRenderer.render(document));
     }
 

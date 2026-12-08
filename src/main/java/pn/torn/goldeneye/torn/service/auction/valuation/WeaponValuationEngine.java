@@ -244,7 +244,7 @@ public class WeaponValuationEngine {
      * @param effect 特效模型
      * @return 分位表
      */
-    private static List<double[]> secondTable(EffectEntry effect) {
+    private static List<DoublePair> secondTable(EffectEntry effect) {
         return effect.p2().isEmpty() ? effect.p1() : effect.p2();
     }
 
@@ -255,32 +255,34 @@ public class WeaponValuationEngine {
      * @param value 待插值数值
      * @return 插值结果
      */
-    private static double interp(List<double[]> table, double value) {
+    private static double interp(List<DoublePair> table, double value) {
         if (table.isEmpty()) {
             return 0.5D;
         }
-        if (value <= table.getFirst()[0]) {
-            return table.getFirst()[1];
+        DoublePair first = table.getFirst();
+        if (value <= first.first()) {
+            return first.second();
         }
-        double[] last = table.getLast();
-        if (value >= last[0]) {
-            return last[1];
+        DoublePair last = table.getLast();
+        if (value >= last.first()) {
+            return last.second();
         }
         int low = 0;
         int high = table.size() - 1;
         while (low < high - 1) {
             int middle = (low + high) >>> 1;
-            if (table.get(middle)[0] <= value) {
+            if (table.get(middle).first() <= value) {
                 low = middle;
             } else {
                 high = middle;
             }
         }
-        double[] left = table.get(low);
-        double[] right = table.get(high);
-        return right[0] > left[0]
-                ? left[1] + (right[1] - left[1]) * (value - left[0]) / (right[0] - left[0])
-                : left[1];
+        DoublePair left = table.get(low);
+        DoublePair right = table.get(high);
+        return right.first() > left.first()
+                ? left.second() + (right.second() - left.second()) * (value - left.first())
+                / (right.first() - left.first())
+                : left.second();
     }
 
     /**
@@ -290,20 +292,20 @@ public class WeaponValuationEngine {
      * @param value 目标数值
      * @return 命中的分位值，没有命中时返回 null
      */
-    private static Double lastAtOrBelow(List<double[]> table, double value) {
+    private static Double lastAtOrBelow(List<DoublePair> table, double value) {
         int low = 0;
         int high = table.size() - 1;
         int found = -1;
         while (low <= high) {
             int middle = (low + high) >>> 1;
-            if (table.get(middle)[0] <= value) {
+            if (table.get(middle).first() <= value) {
                 found = middle;
                 low = middle + 1;
             } else {
                 high = middle - 1;
             }
         }
-        return found < 0 ? null : table.get(found)[1];
+        return found < 0 ? null : table.get(found).second();
     }
 
     /**
@@ -323,8 +325,8 @@ public class WeaponValuationEngine {
             return null;
         }
         for (String key : TIER_KEYS) {
-            double[] range = effect.tiers().get(key);
-            if (range != null && value >= range[0] && value <= range[1]) {
+            DoublePair range = effect.tiers().get(key);
+            if (range != null && value >= range.first() && value <= range.second()) {
                 return WeaponValuationTierEnum.fromTierKey(key);
             }
         }
@@ -333,7 +335,7 @@ public class WeaponValuationEngine {
             return null;
         }
         String nearest = candidates.stream()
-                .min(Comparator.comparingDouble((String key) -> Math.abs(value - effect.tiers().get(key)[0]))
+                .min(Comparator.comparingDouble((String key) -> Math.abs(value - effect.tiers().get(key).first()))
                         .thenComparing(Comparator.naturalOrder()))
                 .orElse(candidates.getFirst());
         return WeaponValuationTierEnum.fromTierKey(nearest);
@@ -397,19 +399,12 @@ public class WeaponValuationEngine {
         if (!slot.hasType()) {
             return 0.0D;
         }
-        double[] params = ttk.eff().get(slot.type());
+        TtkEffectCoef params = ttk.eff().get(slot.type());
         if (params == null) {
             return 0.0D;
         }
         double ratio = slot.value() / 100.0D;
-        double delta = params[0] + params[1] * ratio;
-        if (params.length > 2) {
-            delta += params[2] * ratio * ratio;
-        }
-        if (params.length > 3) {
-            delta += params[3] * base;
-        }
-        return delta;
+        return params.c0() + params.c1() * ratio + params.c2() * ratio * ratio + params.c3() * base;
     }
 
     /**
@@ -488,10 +483,10 @@ public class WeaponValuationEngine {
      * @param delta TTK 对数差
      * @return 铰链项合计
      */
-    private static double hingeSum(List<double[]> table, double delta) {
+    private static double hingeSum(List<DoublePair> table, double delta) {
         double total = 0.0D;
-        for (double[] item : table) {
-            total += item[1] * Math.max(0.0D, -(delta + item[0]));
+        for (DoublePair item : table) {
+            total += item.second() * Math.max(0.0D, -(delta + item.first()));
         }
         return total;
     }
@@ -601,9 +596,9 @@ public class WeaponValuationEngine {
         if (!primary.hasType() || primary.value() <= 0) {
             return 0.0D;
         }
-        List<double[]> table = model.effpct().get(primary.type());
+        List<DoublePair> table = model.effpct().get(primary.type());
         EffectEntry effect = model.effectsByName().get(primary.type());
-        List<double[]> percentileTable = table;
+        List<DoublePair> percentileTable = table;
         if (percentileTable == null && effect != null) {
             percentileTable = effect.p1();
         }

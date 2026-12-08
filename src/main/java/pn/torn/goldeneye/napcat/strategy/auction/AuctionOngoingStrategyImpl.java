@@ -18,6 +18,7 @@ import pn.torn.goldeneye.torn.service.auction.AuctionQueryParamResolver.AuctionF
 import pn.torn.goldeneye.torn.service.auction.image.AuctionTableDocumentAssembler;
 import pn.torn.goldeneye.torn.service.auction.valuation.WeaponValuationEngine;
 import pn.torn.goldeneye.torn.service.auction.valuation.WeaponValuationModelLoader;
+import pn.torn.goldeneye.utils.DateTimeUtils;
 import pn.torn.goldeneye.utils.image.document.TableDocument;
 import pn.torn.goldeneye.utils.image.render.TableImageRenderer;
 
@@ -29,10 +30,6 @@ import java.util.Optional;
 
 /**
  * 当前拍卖行在拍挂单查询策略实现类
- *
- * <p>查询语法与 {@code g#拍卖历史} 保持完全一致，额外支持 {@code g#当前拍卖#全部}
- * 查看即将截标的前30条挂单。武器挂单自动附带模型参考价与标准口径强度，
- * 展示内部滚动短编号供 {@code g#武器估价#编号} 二次直查。</p>
  *
  * @author Bai
  * @version 1.9.9
@@ -74,7 +71,7 @@ public class AuctionOngoingStrategyImpl extends SmthMsgStrategy {
             return super.buildTextMsg(paramResolver.buildFilterIntroMsg(BotCommands.AUCTION_CURRENT, extra));
         }
 
-        LocalDateTime now = LocalDateTime.now();
+        LocalDateTime now = LocalDateTime.now(DateTimeUtils.DEFAULT_ZONE);
         boolean queryAll = ALL_KEYWORD.equals(msg.trim());
         AuctionFilterQuery query = queryAll ? null : paramResolver.parseFilterQuery(msg);
         List<TornAuctionOngoingDO> records = ongoingDao.queryOngoingList(query, now, PAGE_SIZE);

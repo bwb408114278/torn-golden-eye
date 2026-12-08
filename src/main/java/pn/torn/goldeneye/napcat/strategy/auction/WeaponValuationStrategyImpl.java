@@ -31,11 +31,7 @@ import pn.torn.goldeneye.utils.image.document.TableDocument;
 import pn.torn.goldeneye.utils.image.render.TableImageRenderer;
 
 import java.math.BigDecimal;
-import java.util.ArrayList;
-import java.util.HashSet;
-import java.util.List;
-import java.util.Optional;
-import java.util.Set;
+import java.util.*;
 
 /**
  * 武器估价策略实现类
@@ -163,7 +159,7 @@ public class WeaponValuationStrategyImpl extends SmthMsgStrategy {
      */
     private List<WeaponValuationBonusInput> parseManualBonuses(String[] parts) {
         List<WeaponValuationBonusInput> bonuses = new ArrayList<>(2);
-        Set<String> seenTypes = new HashSet<>(2);
+        Set<String> seenTypes = HashSet.newHashSet(2);
         for (int index = 3; index < parts.length; index++) {
             if (!StringUtils.hasText(parts[index])) {
                 continue;
@@ -227,9 +223,13 @@ public class WeaponValuationStrategyImpl extends SmthMsgStrategy {
     private static String buildOngoingContext(TornAuctionOngoingDO ongoing) {
         long price = ongoing.getPrice() == null ? 0L : ongoing.getPrice();
         int bids = ongoing.getBids() == null ? 0 : ongoing.getBids();
-        String statusText = TornAuctionOngoingDO.STATUS_ENDED.equals(ongoing.getStatus())
-                ? "已截标(宽限期保留)"
-                : "在拍中，第" + (ongoing.getPageNo() == null ? "?" : ongoing.getPageNo()) + "页";
+        String statusText;
+        if (TornAuctionOngoingDO.STATUS_ENDED.equals(ongoing.getStatus())) {
+            statusText = "已截标(宽限期保留)";
+        } else {
+            String pageText = ongoing.getPageNo() == null ? "?" : String.valueOf(ongoing.getPageNo());
+            statusText = "在拍中，第" + pageText + "页";
+        }
         String endText = ongoing.getEndTime() == null ? "—" : DateTimeUtils.convertToString(ongoing.getEndTime());
         return "在拍编号 #" + ongoing.getShortId() + " · " + statusText
                 + " · 当前出价 " + NumberUtils.addDelimiters(price) + "（" + bids + " 次）· 截标 " + endText;
@@ -240,7 +240,6 @@ public class WeaponValuationStrategyImpl extends SmthMsgStrategy {
      *
      * @param valuationText 估价文本
      * @param input         估值入参
-     * @param result        估值结果
      * @return 文本或图文混发消息列表
      */
     private List<QqMsgParam<?>> buildMixedReply(String valuationText, WeaponValuationInput input) {
@@ -305,7 +304,9 @@ public class WeaponValuationStrategyImpl extends SmthMsgStrategy {
      * @param input        估值入参
      * @param extraContext 附加在拍上下文，可为 null
      */
-    private record ResolvedRequest(WeaponValuationInput input, String extraContext) {
+    private record ResolvedRequest(
+            WeaponValuationInput input,
+            String extraContext) {
     }
 
     /**
@@ -314,6 +315,8 @@ public class WeaponValuationStrategyImpl extends SmthMsgStrategy {
      * @param title   参考表格标题
      * @param records 参考成交记录
      */
-    private record HistoryReference(String title, List<TornAuctionDO> records) {
+    private record HistoryReference(
+            String title,
+            List<TornAuctionDO> records) {
     }
 }

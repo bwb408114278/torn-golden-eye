@@ -4,9 +4,10 @@ import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import com.baomidou.mybatisplus.extension.service.impl.ServiceImpl;
 import org.springframework.stereotype.Repository;
 import org.springframework.util.CollectionUtils;
-import org.springframework.util.StringUtils;
 import pn.torn.goldeneye.repository.mapper.torn.TornAuctionOngoingMapper;
 import pn.torn.goldeneye.repository.model.torn.TornAuctionOngoingDO;
+import pn.torn.goldeneye.torn.service.auction.AuctionQueryParamResolver;
+import pn.torn.goldeneye.torn.service.auction.AuctionQueryParamResolver.AuctionFilterColumns;
 import pn.torn.goldeneye.torn.service.auction.AuctionQueryParamResolver.AuctionFilterQuery;
 
 import java.time.LocalDateTime;
@@ -21,6 +22,18 @@ import java.util.List;
  */
 @Repository
 public class TornAuctionOngoingDAO extends ServiceImpl<TornAuctionOngoingMapper, TornAuctionOngoingDO> {
+    /**
+     * 在拍挂单表通用筛选列映射
+     */
+    private static final AuctionFilterColumns<TornAuctionOngoingDO> FILTER_COLUMNS = new AuctionFilterColumns<>(
+            TornAuctionOngoingDO::getBonus1Title,
+            TornAuctionOngoingDO::getBonus1Value,
+            TornAuctionOngoingDO::getBonus2Title,
+            TornAuctionOngoingDO::getBonus2Value,
+            TornAuctionOngoingDO::getItemName,
+            TornAuctionOngoingDO::getItemRarity,
+            TornAuctionOngoingDO::getWeaponCategory);
+
     /**
      * 按内部滚动短编号查询挂单记录（含截标宽限期内记录）。
      *
@@ -60,18 +73,7 @@ public class TornAuctionOngoingDAO extends ServiceImpl<TornAuctionOngoingMapper,
         var wrapper = lambdaQuery()
                 .eq(TornAuctionOngoingDO::getStatus, TornAuctionOngoingDO.STATUS_ONGOING)
                 .gt(TornAuctionOngoingDO::getEndTime, now);
-        if (query != null) {
-            List<String> bonus = query.bonus();
-            int bonusValue = query.bonusValue();
-            wrapper.and(!bonus.isEmpty() || bonusValue > 0, w -> w.or(
-                                    b1 -> b1.in(!bonus.isEmpty(), TornAuctionOngoingDO::getBonus1Title, bonus)
-                                            .and(bonusValue > 0, v1 -> v1.ge(TornAuctionOngoingDO::getBonus1Value, bonusValue)))
-                            .or(b2 -> b2.in(!bonus.isEmpty(), TornAuctionOngoingDO::getBonus2Title, bonus)
-                                    .and(bonusValue > 0, v2 -> v2.ge(TornAuctionOngoingDO::getBonus2Value, bonusValue))))
-                    .in(!query.itemName().isEmpty(), TornAuctionOngoingDO::getItemName, query.itemName())
-                    .eq(StringUtils.hasText(query.rarity()), TornAuctionOngoingDO::getItemRarity, query.rarity())
-                    .eq(StringUtils.hasText(query.category()), TornAuctionOngoingDO::getWeaponCategory, query.category());
-        }
+        AuctionQueryParamResolver.applyFilter(wrapper, query, FILTER_COLUMNS);
         Page<TornAuctionOngoingDO> page = wrapper
                 .orderByAsc(TornAuctionOngoingDO::getEndTime)
                 .orderByAsc(TornAuctionOngoingDO::getId)

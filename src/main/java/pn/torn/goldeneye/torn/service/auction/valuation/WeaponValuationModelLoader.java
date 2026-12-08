@@ -2,26 +2,24 @@ package pn.torn.goldeneye.torn.service.auction.valuation;
 
 import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
 import com.fasterxml.jackson.annotation.JsonProperty;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import lombok.Getter;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;
+import pn.torn.goldeneye.base.exception.BizException;
 import pn.torn.goldeneye.torn.model.torn.auction.valuation.WeaponValuationModel;
+import pn.torn.goldeneye.torn.model.torn.auction.valuation.WeaponValuationModel.DoublePair;
+import pn.torn.goldeneye.torn.model.torn.auction.valuation.WeaponValuationModel.TtkEffectCoef;
+import pn.torn.goldeneye.utils.JsonUtils;
 
 import java.io.IOException;
 import java.io.InputStream;
+import java.nio.charset.StandardCharsets;
 import java.util.*;
 import java.util.regex.Pattern;
 
 /**
  * 武器估值模型加载器
- *
- * <p>启动时从 classpath 读取 {@code auction/valuation/valuation-manifest.json}，
- * 校验版本与文件名白名单后再加载对应模型 JSON，并按 JS 版 {@code Uc()} 的口径
- * 严格校验全部必填结构：分位表必须是非空的升序数值对、数值必须有限、
- * 型号表与特效表非空、每个特效都必须有对应的 TTK 修正参数。</p>
- *
- * <p>任何加载或校验失败都只记录 warn 日志并返回空模型，绝不抛出异常阻断应用启动；
- * 模型缺失时估值能力整体降级为"无估值"，不影响拍卖行核心功能。</p>
  *
  * @author Bai
  * @version 1.9.9
@@ -50,37 +48,24 @@ public class WeaponValuationModelLoader {
      * 档位区间的固定键顺序，与 JS 版的区间判定顺序一致
      */
     private static final List<String> TIER_KEYS = List.of("red", "orange", "yellow");
-
-    private final ObjectMapper objectMapper;
+    @Getter
     private final Optional<WeaponValuationModel> model;
 
     /**
-     * 生产构造器，从当前线程上下文的 classpath 加载模型
-     *
-     * @param objectMapper Jackson 解析器
+     * 生产构造器，从当前类加载器的 classpath 一次性加载并发布深度不可变模型
      */
-    public WeaponValuationModelLoader(ObjectMapper objectMapper) {
-        this(objectMapper, WeaponValuationModelLoader.class.getClassLoader());
+    @Autowired
+    public WeaponValuationModelLoader() {
+        this(WeaponValuationModelLoader.class.getClassLoader());
     }
 
     /**
      * 可注入 classpath 的构造器，供测试覆盖资源缺失与结构损坏场景
      *
-     * @param objectMapper Jackson 解析器
-     * @param classLoader  模型资源所在的 classpath 加载器
+     * @param classLoader 模型资源所在的 classpath 加载器
      */
-    WeaponValuationModelLoader(ObjectMapper objectMapper, ClassLoader classLoader) {
-        this.objectMapper = objectMapper;
+    WeaponValuationModelLoader(ClassLoader classLoader) {
         this.model = load(classLoader);
-    }
-
-    /**
-     * 获取已加载的模型
-     *
-     * @return 模型；资源缺失、版本不识别或结构损坏时返回空
-     */
-    public Optional<WeaponValuationModel> getModel() {
-        return model;
     }
 
     /**
@@ -95,7 +80,7 @@ public class WeaponValuationModelLoader {
         } catch (ModelRejectedException ex) {
             log.warn("武器估值模型校验失败[{}], 估值能力降级为不可用", ex.getReason());
             return Optional.empty();
-        } catch (IOException ex) {
+        } catch (IOException | BizException ex) {
             log.warn("武器估值模型读取失败, 估值能力降级为不可用: {}", ex.getMessage());
             return Optional.empty();
         }
@@ -132,7 +117,8 @@ public class WeaponValuationModelLoader {
             if (stream == null) {
                 throw new ModelRejectedException(missingReason);
             }
-            return objectMapper.readValue(stream, type);
+            String json = new String(stream.readAllBytes(), StandardCharsets.UTF_8);
+            return JsonUtils.jsonToObj(json, type);
         }
     }
 
@@ -292,18 +278,20 @@ public class WeaponValuationModelLoader {
      * @param raw 特效修正反序列化结果
      * @return 特效修正表
      */
-    private Map<String, double[]> buildEffTable(Map<String, double[]> raw) {
+    private Map<String, TtkEffectCoef> buildEffTable(Map<String, double[]> raw) {
         if (raw == null) {
             throw invalid();
         }
-        Map<String, double[]> result = HashMap.newHashMap(raw.size());
+        Map<String, TtkEffectCoef> result = HashMap.newHashMap(raw.size());
         for (Map.Entry<String, double[]> entry : raw.entrySet()) {
             double[] values = entry.getValue();
             if (values == null || values.length < 2) {
                 throw invalid();
             }
             requireAllFinite(values);
-            result.put(entry.getKey(), values.clone());
+            double c2 = values.length > 2 ? values[2] : 0.0D;
+            double c3 = values.length > 3 ? values[3] : 0.0D;
+            result.put(entry.getKey(), new TtkEffectCoef(values[0], values[1], c2, c3));
         }
         return Map.copyOf(result);
     }
@@ -314,11 +302,11 @@ public class WeaponValuationModelLoader {
      * @param raw 特效分位反序列化结果
      * @return 特效经验分位表
      */
-    private Map<String, List<double[]>> buildEffpct(Map<String, List<double[]>> raw) {
+    private Map<String, List<DoublePair>> buildEffpct(Map<String, List<double[]>> raw) {
         if (raw == null) {
             throw invalid();
         }
-        Map<String, List<double[]>> result = HashMap.newHashMap(raw.size());
+        Map<String, List<DoublePair>> result = HashMap.newHashMap(raw.size());
         for (Map.Entry<String, List<double[]>> entry : raw.entrySet()) {
             result.put(entry.getKey(), copyPairs(entry.getValue(), true));
         }
@@ -371,7 +359,7 @@ public class WeaponValuationModelLoader {
      * @return 特效表
      */
     private Map<String, WeaponValuationModel.EffectEntry> buildEffects(List<EffectDto> raw,
-                                                                       Map<String, double[]> ttkEff) {
+                                                                       Map<String, TtkEffectCoef> ttkEff) {
         if (raw == null || raw.isEmpty()) {
             throw invalid();
         }
@@ -413,37 +401,37 @@ public class WeaponValuationModelLoader {
      * @param raw 档位区间反序列化结果
      * @return 档位区间表
      */
-    private Map<String, double[]> buildTiers(Map<String, double[]> raw) {
+    private Map<String, DoublePair> buildTiers(Map<String, double[]> raw) {
         if (raw == null) {
             return Map.of();
         }
-        Map<String, double[]> result = HashMap.newHashMap(raw.size());
+        Map<String, DoublePair> result = HashMap.newHashMap(raw.size());
         for (String key : TIER_KEYS) {
             double[] range = raw.get(key);
             if (range == null) {
                 continue;
             }
             requirePair(range);
-            result.put(key, range.clone());
+            result.put(key, new DoublePair(range[0], range[1]));
         }
         return Map.copyOf(result);
     }
 
     /**
-     * 校验并深拷贝分位表
+     * 校验并转换为不可变二元点列表
      *
      * @param raw      分位表反序列化结果
      * @param nonEmpty 是否要求非空
-     * @return 深拷贝后的不可变分位表
+     * @return 不可变二元点列表
      */
-    private List<double[]> copyPairs(List<double[]> raw, boolean nonEmpty) {
+    private List<DoublePair> copyPairs(List<double[]> raw, boolean nonEmpty) {
         if (raw == null || (nonEmpty && raw.isEmpty())) {
             throw invalid();
         }
-        List<double[]> result = new ArrayList<>(raw.size());
+        List<DoublePair> result = new ArrayList<>(raw.size());
         for (double[] pair : raw) {
             requirePair(pair);
-            result.add(pair.clone());
+            result.add(new DoublePair(pair[0], pair[1]));
         }
         return List.copyOf(result);
     }

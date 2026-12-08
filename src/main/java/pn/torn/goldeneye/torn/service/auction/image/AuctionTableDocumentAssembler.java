@@ -10,13 +10,7 @@ import pn.torn.goldeneye.torn.model.torn.auction.valuation.WeaponValuationResult
 import pn.torn.goldeneye.torn.service.auction.valuation.WeaponValuationFormatter;
 import pn.torn.goldeneye.utils.DateTimeUtils;
 import pn.torn.goldeneye.utils.NumberUtils;
-import pn.torn.goldeneye.utils.image.document.TableCell;
-import pn.torn.goldeneye.utils.image.document.TableCellContent;
-import pn.torn.goldeneye.utils.image.document.TableCellStyleEnum;
-import pn.torn.goldeneye.utils.image.document.TableDocument;
-import pn.torn.goldeneye.utils.image.document.TableRow;
-import pn.torn.goldeneye.utils.image.document.TableTextOverflowEnum;
-import pn.torn.goldeneye.utils.image.document.TableThemeEnum;
+import pn.torn.goldeneye.utils.image.document.*;
 
 import java.math.BigDecimal;
 import java.time.Duration;
@@ -27,9 +21,6 @@ import java.util.Map;
 
 /**
  * 拍卖行表格文档组装器
- *
- * <p>统一为 {@code g#拍卖历史}、{@code g#武器估价} 附带的历史参考表与 {@code g#当前拍卖}
- * 构造渲染中立的 {@link TableDocument}。不包含任何 DAO、API、HTML 或浏览器依赖。</p>
  *
  * @author Bai
  * @version 1.9.9
@@ -417,7 +408,9 @@ public class AuctionTableDocumentAssembler {
         if (endTime == null || !endTime.isAfter(now)) {
             return "已截标";
         }
-        long seconds = Duration.between(now, endTime).getSeconds();
+        long seconds = Duration.between(
+                now.atZone(DateTimeUtils.DEFAULT_ZONE),
+                endTime.atZone(DateTimeUtils.DEFAULT_ZONE)).getSeconds();
         long days = seconds / 86400L;
         long hours = (seconds % 86400L) / 3600L;
         long minutes = (seconds % 3600L) / 60L;

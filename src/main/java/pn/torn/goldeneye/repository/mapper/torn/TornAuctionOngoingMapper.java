@@ -1,7 +1,6 @@
 package pn.torn.goldeneye.repository.mapper.torn;
 
 import com.baomidou.mybatisplus.core.mapper.BaseMapper;
-import org.apache.ibatis.annotations.Delete;
 import org.apache.ibatis.annotations.Mapper;
 import org.apache.ibatis.annotations.Param;
 import pn.torn.goldeneye.repository.model.torn.TornAuctionOngoingDO;
@@ -23,11 +22,5 @@ public interface TornAuctionOngoingMapper extends BaseMapper<TornAuctionOngoingD
      * @param ids 待物理删除的挂单ID列表
      * @return 实际删除行数
      */
-    @Delete({
-            "<script>",
-            "DELETE FROM torn_auction_ongoing WHERE id IN",
-            "<foreach collection='ids' item='id' open='(' separator=',' close=')'>#{id}</foreach>",
-            "</script>"
-    })
     int physicalDeleteByIds(@Param("ids") List<Long> ids);
 }

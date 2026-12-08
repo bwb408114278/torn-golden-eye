@@ -33,10 +33,6 @@ import java.util.concurrent.atomic.AtomicBoolean;
 /**
  * Torn当前在拍拍卖行定时同步服务
  *
- * <p>生产环境每小时自动拉取 Torn API v2 {@code /market/auctionhouse?cat=ongoing}，
- * 事务外完成翻页聚合与游戏内页码计算，再委托 {@link TornOngoingAuctionPersistenceService}
- * 在独立事务内做数据库增量 Diff；支持管理员手动立即触发同步。</p>
- *
  * @author Bai
  * @version 1.9.9
  * @since 2026.12.08
@@ -86,7 +82,7 @@ public class TornOngoingAuctionSyncService {
             return;
         }
         LocalDateTime latestSnapshot = ongoingDao.queryLatestSnapshotTime();
-        LocalDateTime now = LocalDateTime.now();
+        LocalDateTime now = LocalDateTime.now(DateTimeUtils.DEFAULT_ZONE);
         if (latestSnapshot == null || latestSnapshot.isBefore(now.minusHours(SYNC_INTERVAL_HOURS))) {
             CompletableFuture.runAsync(this::runScheduledSync, virtualThreadExecutor);
             return;
@@ -116,7 +112,7 @@ public class TornOngoingAuctionSyncService {
         } finally {
             syncing.set(false);
             if (refreshSchedule) {
-                scheduleNext(LocalDateTime.now().plusHours(SYNC_INTERVAL_HOURS));
+                scheduleNext(LocalDateTime.now(DateTimeUtils.DEFAULT_ZONE).plusHours(SYNC_INTERVAL_HOURS));
             }
         }
     }
@@ -162,7 +158,9 @@ public class TornOngoingAuctionSyncService {
         if (request != null) {
             log.warn("当前拍卖翻页达到上限 {} 页，已截断后续分页", MAX_PAGES);
         }
-        LocalDateTime effectiveTime = snapshotTime == null ? LocalDateTime.now() : snapshotTime;
+        LocalDateTime effectiveTime = snapshotTime == null
+                ? LocalDateTime.now(DateTimeUtils.DEFAULT_ZONE)
+                : snapshotTime;
         return new FetchSnapshot(new ArrayList<>(deduped.values()), effectiveTime);
     }
 
@@ -176,7 +174,7 @@ public class TornOngoingAuctionSyncService {
         if (resp.getAuctionhouseTimestamp() != null && resp.getAuctionhouseTimestamp() > 0L) {
             return DateTimeUtils.convertToDateTime(resp.getAuctionhouseTimestamp());
         }
-        return LocalDateTime.now();
+        return LocalDateTime.now(DateTimeUtils.DEFAULT_ZONE);
     }
 
     /**
@@ -267,9 +265,10 @@ public class TornOngoingAuctionSyncService {
      * @param nextTime 下次执行时间
      */
     private void scheduleNext(LocalDateTime nextTime) {
-        LocalDateTime effective = nextTime.isAfter(LocalDateTime.now())
+        LocalDateTime now = LocalDateTime.now(DateTimeUtils.DEFAULT_ZONE);
+        LocalDateTime effective = nextTime.isAfter(now)
                 ? nextTime
-                : LocalDateTime.now().plusHours(SYNC_INTERVAL_HOURS);
+                : now.plusHours(SYNC_INTERVAL_HOURS);
         taskService.updateTask(TASK_ID,
                 () -> CompletableFuture.runAsync(this::runScheduledSync, virtualThreadExecutor),
                 effective);

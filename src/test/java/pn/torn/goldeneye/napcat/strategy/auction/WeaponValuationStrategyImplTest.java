@@ -1,6 +1,5 @@
 package pn.torn.goldeneye.napcat.strategy.auction;
 
-import com.fasterxml.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -45,7 +44,7 @@ class WeaponValuationStrategyImplTest {
 
     @BeforeEach
     void setUp() {
-        WeaponValuationModelLoader loader = new WeaponValuationModelLoader(new ObjectMapper());
+        WeaponValuationModelLoader loader = new WeaponValuationModelLoader();
         WeaponValuationEngine engine = new WeaponValuationEngine(loader);
         WeaponValuationFormatter formatter = new WeaponValuationFormatter();
         ongoingDao = mock(TornAuctionOngoingDAO.class);

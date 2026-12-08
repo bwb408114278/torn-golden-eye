@@ -1,5 +1,7 @@
 package pn.torn.goldeneye.torn.service.auction;
 
+import com.baomidou.mybatisplus.core.toolkit.support.SFunction;
+import com.baomidou.mybatisplus.extension.conditions.query.LambdaQueryChainWrapper;
 import org.springframework.stereotype.Component;
 import org.springframework.util.CollectionUtils;
 import org.springframework.util.StringUtils;
@@ -362,6 +364,54 @@ public class AuctionQueryParamResolver {
      */
     private static String normalize(String text) {
         return text.trim().toUpperCase().replace(" ", "");
+    }
+
+    /**
+     * 将通用拍卖筛选条件应用到指定表的 MyBatis-Plus 链式查询包装器上，
+     * 供 {@code torn_auction} 与 {@code torn_auction_ongoing} 共同复用，避免重复拼接条件。
+     *
+     * @param wrapper 链式查询包装器
+     * @param query   筛选条件，为 null 时不追加条件
+     * @param columns 目标表的列访问器集合
+     * @param <T>     实体类型
+     */
+    public static <T> void applyFilter(LambdaQueryChainWrapper<T> wrapper,
+                                       AuctionFilterQuery query,
+                                       AuctionFilterColumns<T> columns) {
+        if (query == null) {
+            return;
+        }
+        List<String> bonus = query.bonus();
+        int bonusValue = query.bonusValue();
+        wrapper.and(!bonus.isEmpty() || bonusValue > 0, w -> w.or(
+                                b1 -> b1.in(!bonus.isEmpty(), columns.bonus1Title(), bonus)
+                                        .and(bonusValue > 0, v1 -> v1.ge(columns.bonus1Value(), bonusValue)))
+                        .or(b2 -> b2.in(!bonus.isEmpty(), columns.bonus2Title(), bonus)
+                                .and(bonusValue > 0, v2 -> v2.ge(columns.bonus2Value(), bonusValue))))
+                .in(!query.itemName().isEmpty(), columns.itemName(), query.itemName())
+                .eq(StringUtils.hasText(query.rarity()), columns.itemRarity(), query.rarity())
+                .eq(StringUtils.hasText(query.category()), columns.weaponCategory(), query.category());
+    }
+
+    /**
+     * 拍卖筛选条件对应的目标表列访问器集合。
+     *
+     * @param bonus1Title    加成1名称列
+     * @param bonus1Value    加成1数值列
+     * @param bonus2Title    加成2名称列
+     * @param bonus2Value    加成2数值列
+     * @param itemName       物品名称列
+     * @param itemRarity     物品稀有度列
+     * @param weaponCategory 武器槽位列
+     * @param <T>            实体类型
+     */
+    public record AuctionFilterColumns<T>(SFunction<T, String> bonus1Title,
+                                          SFunction<T, Integer> bonus1Value,
+                                          SFunction<T, String> bonus2Title,
+                                          SFunction<T, Integer> bonus2Value,
+                                          SFunction<T, String> itemName,
+                                          SFunction<T, String> itemRarity,
+                                          SFunction<T, String> weaponCategory) {
     }
 
     /**

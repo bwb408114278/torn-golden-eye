@@ -64,7 +64,7 @@ class WeaponValuationModelLoaderTest {
     @Test
     @DisplayName("正常加载：解析生产模型并保留基线日期与型号表")
     void load_productionModel() {
-        WeaponValuationModelLoader loader = new WeaponValuationModelLoader(new ObjectMapper());
+        WeaponValuationModelLoader loader = new WeaponValuationModelLoader();
         WeaponValuationModel model = loader.getModel().orElseThrow();
         assertEquals(1, model.version());
         assertEquals("2026-11-18", model.baselineDate());
@@ -76,8 +76,7 @@ class WeaponValuationModelLoaderTest {
     @Test
     @DisplayName("manifest 缺失：降级为空模型")
     void load_missingManifest_returnsEmpty() {
-        WeaponValuationModelLoader loader = new WeaponValuationModelLoader(new ObjectMapper(),
-                classLoader(Map.of()));
+        WeaponValuationModelLoader loader = new WeaponValuationModelLoader(classLoader(Map.of()));
         assertTrue(loader.getModel().isEmpty());
     }
 
@@ -88,8 +87,7 @@ class WeaponValuationModelLoaderTest {
         Map<String, byte[]> resources = new HashMap<>();
         resources.put(MANIFEST_KEY, unsupported);
         resources.put(MODEL_DIR.concat(modelFile), modelBytes);
-        WeaponValuationModelLoader loader = new WeaponValuationModelLoader(new ObjectMapper(),
-                classLoader(resources));
+        WeaponValuationModelLoader loader = new WeaponValuationModelLoader(classLoader(resources));
         assertTrue(loader.getModel().isEmpty());
     }
 
@@ -99,8 +97,7 @@ class WeaponValuationModelLoaderTest {
         Map<String, byte[]> resources = new HashMap<>();
         resources.put(MANIFEST_KEY, manifestBytes);
         resources.put(MODEL_DIR.concat(modelFile), removeCoef());
-        WeaponValuationModelLoader loader = new WeaponValuationModelLoader(new ObjectMapper(),
-                classLoader(resources));
+        WeaponValuationModelLoader loader = new WeaponValuationModelLoader(classLoader(resources));
         assertTrue(loader.getModel().isEmpty());
     }
 
@@ -110,8 +107,7 @@ class WeaponValuationModelLoaderTest {
         byte[] illegal = "{\"version\":1,\"file\":\"../valuation.json\"}".getBytes(StandardCharsets.UTF_8);
         Map<String, byte[]> resources = new HashMap<>();
         resources.put(MANIFEST_KEY, illegal);
-        WeaponValuationModelLoader loader = new WeaponValuationModelLoader(new ObjectMapper(),
-                classLoader(resources));
+        WeaponValuationModelLoader loader = new WeaponValuationModelLoader(classLoader(resources));
         assertTrue(loader.getModel().isEmpty());
     }
 

@@ -70,12 +70,11 @@ class WeaponValuationEngineTest {
      */
     @BeforeAll
     static void setUp() throws IOException {
-        ObjectMapper objectMapper = new ObjectMapper();
-        WeaponValuationModelLoader loader = new WeaponValuationModelLoader(objectMapper);
+        WeaponValuationModelLoader loader = new WeaponValuationModelLoader();
         model = loader.getModel().orElseThrow();
         engine = new WeaponValuationEngine(loader);
         try (InputStream stream = WeaponValuationEngineTest.class.getResourceAsStream(GOLDEN_PATH)) {
-            GoldenDto golden = objectMapper.readValue(stream, GoldenDto.class);
+            GoldenDto golden = new ObjectMapper().readValue(stream, GoldenDto.class);
             listings = golden.listings();
             valuationById = golden.valuationById();
         }
@@ -175,13 +174,15 @@ class WeaponValuationEngineTest {
     @DisplayName("面板值越界时面板分位夹取到端点且不越出 [0, 1]")
     void evaluate_clampsPanelPct() {
         WeaponValuationModel.ModelEntry axe = model.modelsByName().get(SAMPLE_ITEM_NAME);
-        double expectedLow = Math.clamp((axe.dmP().getFirst()[1] + axe.acP().getFirst()[1]) / 2.0D, 0.0D, 1.0D);
+        double expectedLow = Math.clamp((axe.dmP().getFirst().second() + axe.acP().getFirst().second()) / 2.0D,
+                0.0D, 1.0D);
         WeaponValuationResult low = engine.evaluate(new WeaponValuationInput(SAMPLE_ITEM_NAME, "Weapon",
                 new BigDecimal("-100"), new BigDecimal("-100"), List.of()), model).orElseThrow();
         assertEquals(expectedLow, low.panelPct(), 1.0E-12D);
         assertTrue(low.panelPct() >= 0.0D && low.panelPct() <= 1.0D);
 
-        double expectedHigh = Math.clamp((axe.dmP().getLast()[1] + axe.acP().getLast()[1]) / 2.0D, 0.0D, 1.0D);
+        double expectedHigh = Math.clamp((axe.dmP().getLast().second() + axe.acP().getLast().second()) / 2.0D,
+                0.0D, 1.0D);
         WeaponValuationResult high = engine.evaluate(new WeaponValuationInput(SAMPLE_ITEM_NAME, "Weapon",
                 new BigDecimal("1E+9"), new BigDecimal("1E+9"), List.of()), model).orElseThrow();
         assertEquals(expectedHigh, high.panelPct(), 1.0E-12D);

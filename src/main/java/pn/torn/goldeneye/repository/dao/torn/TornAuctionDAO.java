@@ -5,6 +5,9 @@ import com.baomidou.mybatisplus.extension.service.impl.ServiceImpl;
 import org.springframework.stereotype.Repository;
 import pn.torn.goldeneye.repository.mapper.torn.TornAuctionMapper;
 import pn.torn.goldeneye.repository.model.torn.TornAuctionDO;
+import pn.torn.goldeneye.torn.service.auction.AuctionQueryParamResolver;
+import pn.torn.goldeneye.torn.service.auction.AuctionQueryParamResolver.AuctionFilterColumns;
+import pn.torn.goldeneye.torn.service.auction.AuctionQueryParamResolver.AuctionFilterQuery;
 
 import java.util.List;
 
@@ -17,6 +20,34 @@ import java.util.List;
  */
 @Repository
 public class TornAuctionDAO extends ServiceImpl<TornAuctionMapper, TornAuctionDO> {
+    /**
+     * 历史成交表通用筛选列映射
+     */
+    private static final AuctionFilterColumns<TornAuctionDO> FILTER_COLUMNS = new AuctionFilterColumns<>(
+            TornAuctionDO::getBonus1Title,
+            TornAuctionDO::getBonus1Value,
+            TornAuctionDO::getBonus2Title,
+            TornAuctionDO::getBonus2Value,
+            TornAuctionDO::getItemName,
+            TornAuctionDO::getItemRarity,
+            TornAuctionDO::getWeaponCategory);
+
+    /**
+     * 按通用过滤条件查询近期历史成交记录（按成交时间倒序）。
+     *
+     * @param query 过滤条件
+     * @param limit 最多返回条数
+     * @return 历史成交列表
+     */
+    public List<TornAuctionDO> queryHistoryList(AuctionFilterQuery query, int limit) {
+        var wrapper = lambdaQuery();
+        AuctionQueryParamResolver.applyFilter(wrapper, query, FILTER_COLUMNS);
+        Page<TornAuctionDO> page = wrapper
+                .orderByDesc(TornAuctionDO::getFinishTime)
+                .page(new Page<>(1, limit));
+        return page.getRecords();
+    }
+
     /**
      * 查询同武器含指定单特效的近期成交记录（按成交时间倒序）。
      *
