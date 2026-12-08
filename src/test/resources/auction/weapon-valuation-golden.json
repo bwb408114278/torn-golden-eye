@@ -1,0 +1,2677 @@
+{
+  "baselineDate": "2026-11-18",
+  "listings": [
+    {
+      "id": 596725,
+      "itemId": 8,
+      "uid": 22129088572,
+      "name": "Axe",
+      "kind": "Weapon",
+      "subType": "Clubbing",
+      "slot": "Melee",
+      "rarity": "yellow",
+      "bonuses": [
+        {
+          "type": "Plunder",
+          "value": 22,
+          "description": "22% increased money mugged on final hit"
+        }
+      ],
+      "quality": 105.92,
+      "stats": {
+        "damage": 40.81,
+        "accuracy": 55.78,
+        "armor": null
+      },
+      "price": 126000002,
+      "bids": 8,
+      "seller": {
+        "id": 4492509,
+        "name": "PrimeLucifer"
+      },
+      "buyer": {
+        "id": 1821105,
+        "name": "pawl"
+      },
+      "endTime": 1795939123
+    },
+    {
+      "id": 596726,
+      "itemId": 223,
+      "uid": 22129091774,
+      "name": "Jackhammer",
+      "kind": "Weapon",
+      "subType": "Shotgun",
+      "slot": "Primary",
+      "rarity": "yellow",
+      "bonuses": [
+        {
+          "type": "Expose",
+          "value": 8,
+          "description": "8% increased critical hit rate"
+        }
+      ],
+      "quality": 118.89,
+      "stats": {
+        "damage": 77.02,
+        "accuracy": 55.87,
+        "armor": null
+      },
+      "price": 55869580,
+      "bids": 4,
+      "seller": {
+        "id": 4492509,
+        "name": "PrimeLucifer"
+      },
+      "buyer": {
+        "id": 3739568,
+        "name": "Just53"
+      },
+      "endTime": 1795940503
+    },
+    {
+      "id": 596727,
+      "itemId": 27,
+      "uid": 22103749453,
+      "name": "M4A1 Colt Carbine",
+      "kind": "Weapon",
+      "subType": "Rifle",
+      "slot": "Primary",
+      "rarity": "yellow",
+      "bonuses": [
+        {
+          "type": "Deadeye",
+          "value": 42,
+          "description": "42% increased critical hit damage"
+        }
+      ],
+      "quality": 105.56,
+      "stats": {
+        "damage": 62.15,
+        "accuracy": 50.4,
+        "armor": null
+      },
+      "price": 55880820,
+      "bids": 8,
+      "seller": {
+        "id": 2892241,
+        "name": "Justifier"
+      },
+      "buyer": {
+        "id": 4453925,
+        "name": "zulubee"
+      },
+      "endTime": 1795941073
+    },
+    {
+      "id": 596394,
+      "itemId": 233,
+      "uid": 22041912712,
+      "name": "BT MP9",
+      "kind": "Weapon",
+      "subType": "SMG",
+      "slot": "Secondary",
+      "rarity": "yellow",
+      "bonuses": [
+        {
+          "type": "Comeback",
+          "value": 55,
+          "description": "55% increased damage when brought below ¼ life"
+        }
+      ],
+      "quality": 110.38,
+      "stats": {
+        "damage": 67.32,
+        "accuracy": 59.72,
+        "armor": null
+      },
+      "price": 26000001,
+      "bids": 7,
+      "seller": {
+        "id": 3193472,
+        "name": "B0BY"
+      },
+      "buyer": {
+        "id": 3832516,
+        "name": "Istiak37"
+      },
+      "endTime": 1795944806
+    },
+    {
+      "id": 596395,
+      "itemId": 236,
+      "uid": 22091655359,
+      "name": "Kama",
+      "kind": "Weapon",
+      "subType": "Slashing",
+      "slot": "Melee",
+      "rarity": "yellow",
+      "bonuses": [
+        {
+          "type": "Expose",
+          "value": 9,
+          "description": "9% increased critical hit rate"
+        }
+      ],
+      "quality": 98.73,
+      "stats": {
+        "damage": 40.56,
+        "accuracy": 59.32,
+        "armor": null
+      },
+      "price": 33572774,
+      "bids": 5,
+      "seller": {
+        "id": 3193472,
+        "name": "B0BY"
+      },
+      "buyer": {
+        "id": 3397745,
+        "name": "holydan"
+      },
+      "endTime": 1795944811
+    },
+    {
+      "id": 596396,
+      "itemId": 614,
+      "uid": 22091636282,
+      "name": "Diamond Bladed Knife",
+      "kind": "Weapon",
+      "subType": "Piercing",
+      "slot": "Melee",
+      "rarity": "yellow",
+      "bonuses": [
+        {
+          "type": "Cupid",
+          "value": 60,
+          "description": "60% increased Heart damage"
+        }
+      ],
+      "quality": 136.5,
+      "stats": {
+        "damage": 67.89,
+        "accuracy": 67.76,
+        "armor": null
+      },
+      "price": 81123322,
+      "bids": 4,
+      "seller": {
+        "id": 3193472,
+        "name": "B0BY"
+      },
+      "buyer": {
+        "id": 3459156,
+        "name": "BenMitN"
+      },
+      "endTime": 1795944815
+    },
+    {
+      "id": 596733,
+      "itemId": 488,
+      "uid": 17562557104,
+      "name": "MP 40",
+      "kind": "Weapon",
+      "subType": "SMG",
+      "slot": "Primary",
+      "rarity": "orange",
+      "bonuses": [
+        {
+          "type": "Proficience",
+          "value": 34,
+          "description": "34% increased EXP upon final hit"
+        }
+      ],
+      "quality": 192.66,
+      "stats": {
+        "damage": 48.19,
+        "accuracy": 49.08,
+        "armor": null
+      },
+      "price": 115939564,
+      "bids": 10,
+      "seller": {
+        "id": 3822051,
+        "name": "Sukiji"
+      },
+      "buyer": {
+        "id": 3062918,
+        "name": "__PlayerZero__"
+      },
+      "endTime": 1795945257
+    },
+    {
+      "id": 596734,
+      "itemId": 27,
+      "uid": 20968979043,
+      "name": "M4A1 Colt Carbine",
+      "kind": "Weapon",
+      "subType": "Rifle",
+      "slot": "Primary",
+      "rarity": "yellow",
+      "bonuses": [
+        {
+          "type": "Warlord",
+          "value": 16,
+          "description": "16% increased respect upon final hit"
+        }
+      ],
+      "quality": 124.16,
+      "stats": {
+        "damage": 62.6,
+        "accuracy": 51.81,
+        "armor": null
+      },
+      "price": 206105433,
+      "bids": 7,
+      "seller": {
+        "id": 3822051,
+        "name": "Sukiji"
+      },
+      "buyer": {
+        "id": 2264677,
+        "name": "tihisan"
+      },
+      "endTime": 1795945269
+    },
+    {
+      "id": 596735,
+      "itemId": 241,
+      "uid": 17885996087,
+      "name": "Bushmaster Carbon 15",
+      "kind": "Weapon",
+      "subType": "SMG",
+      "slot": "Primary",
+      "rarity": "yellow",
+      "bonuses": [
+        {
+          "type": "Warlord",
+          "value": 15,
+          "description": "15% increased respect upon final hit"
+        }
+      ],
+      "quality": 133.47,
+      "stats": {
+        "damage": 57.94,
+        "accuracy": 62.41,
+        "armor": null
+      },
+      "price": 140552300,
+      "bids": 4,
+      "seller": {
+        "id": 3822051,
+        "name": "Sukiji"
+      },
+      "buyer": {
+        "id": 3455584,
+        "name": "_A-K_"
+      },
+      "endTime": 1795945276
+    },
+    {
+      "id": 596736,
+      "itemId": 16,
+      "uid": 17871066067,
+      "name": "USP",
+      "kind": "Weapon",
+      "subType": "Pistol",
+      "slot": "Secondary",
+      "rarity": "orange",
+      "bonuses": [
+        {
+          "type": "Double Tap",
+          "value": 30,
+          "description": "30% chance of firing twice in a single turn"
+        }
+      ],
+      "quality": 165.5,
+      "stats": {
+        "damage": 52.78,
+        "accuracy": 65.77,
+        "armor": null
+      },
+      "price": 75928586,
+      "bids": 8,
+      "seller": {
+        "id": 3822051,
+        "name": "Sukiji"
+      },
+      "buyer": {
+        "id": 4453925,
+        "name": "zulubee"
+      },
+      "endTime": 1795945296
+    },
+    {
+      "id": 596737,
+      "itemId": 486,
+      "uid": 22129611742,
+      "name": "TMP",
+      "kind": "Weapon",
+      "subType": "SMG",
+      "slot": "Secondary",
+      "rarity": "yellow",
+      "bonuses": [
+        {
+          "type": "Proficience",
+          "value": 21,
+          "description": "21% increased EXP upon final hit"
+        }
+      ],
+      "quality": 117.55,
+      "stats": {
+        "damage": 46.27,
+        "accuracy": 48.49,
+        "armor": null
+      },
+      "price": 27435504,
+      "bids": 2,
+      "seller": {
+        "id": 3186779,
+        "name": "Amanai"
+      },
+      "buyer": {
+        "id": 3739568,
+        "name": "Just53"
+      },
+      "endTime": 1795945638
+    },
+    {
+      "id": 596738,
+      "itemId": 612,
+      "uid": 22129601726,
+      "name": "Tavor TAR-21",
+      "kind": "Weapon",
+      "subType": "Rifle",
+      "slot": "Primary",
+      "rarity": "yellow",
+      "bonuses": [
+        {
+          "type": "Focus",
+          "value": 16,
+          "description": "16% increased hit chance for every miss"
+        }
+      ],
+      "quality": 147.41,
+      "stats": {
+        "damage": 73.53,
+        "accuracy": 58.22,
+        "armor": null
+      },
+      "price": 65800001,
+      "bids": 9,
+      "seller": {
+        "id": 3186779,
+        "name": "Amanai"
+      },
+      "buyer": {
+        "id": 4185403,
+        "name": "LuckyGirlz"
+      },
+      "endTime": 1795945640
+    },
+    {
+      "id": 595223,
+      "itemId": 662,
+      "uid": 12867228044,
+      "name": "Dune Pants",
+      "kind": "Armor",
+      "subType": null,
+      "slot": null,
+      "rarity": "yellow",
+      "bonuses": [
+        {
+          "type": "Insurmountable",
+          "value": 30,
+          "description": "30% decreased incoming damage when below ¼ life"
+        }
+      ],
+      "quality": 16.54,
+      "stats": {
+        "damage": null,
+        "accuracy": null,
+        "armor": 44.83
+      },
+      "price": 66912131,
+      "bids": 13,
+      "seller": {
+        "id": 2662882,
+        "name": "DingoTM"
+      },
+      "buyer": {
+        "id": 3845539,
+        "name": "FentMaxxxer69"
+      },
+      "endTime": 1795940743
+    },
+    {
+      "id": 595224,
+      "itemId": 659,
+      "uid": 22013088846,
+      "name": "Riot Gloves",
+      "kind": "Armor",
+      "subType": null,
+      "slot": null,
+      "rarity": "yellow",
+      "bonuses": [
+        {
+          "type": "Impregnable",
+          "value": 20,
+          "description": "20% decreased incoming melee damage"
+        }
+      ],
+      "quality": 8.24,
+      "stats": {
+        "damage": null,
+        "accuracy": null,
+        "armor": 45.41
+      },
+      "price": 66724423,
+      "bids": 12,
+      "seller": {
+        "id": 2662882,
+        "name": "DingoTM"
+      },
+      "buyer": {
+        "id": 2784407,
+        "name": "EndlessDamnatio"
+      },
+      "endTime": 1795946007
+    },
+    {
+      "id": 595225,
+      "itemId": 612,
+      "uid": 22013090849,
+      "name": "Tavor TAR-21",
+      "kind": "Weapon",
+      "subType": "Rifle",
+      "slot": "Primary",
+      "rarity": "yellow",
+      "bonuses": [
+        {
+          "type": "Cupid",
+          "value": 50,
+          "description": "50% increased Heart damage"
+        }
+      ],
+      "quality": 124.6,
+      "stats": {
+        "damage": 71.58,
+        "accuracy": 57.89,
+        "armor": null
+      },
+      "price": 55738842,
+      "bids": 6,
+      "seller": {
+        "id": 2662882,
+        "name": "DingoTM"
+      },
+      "buyer": {
+        "id": 3871798,
+        "name": "E_Call"
+      },
+      "endTime": 1795946011
+    },
+    {
+      "id": 596015,
+      "itemId": 177,
+      "uid": 22075777934,
+      "name": "Cobra Derringer",
+      "kind": "Weapon",
+      "subType": "Pistol",
+      "slot": "Secondary",
+      "rarity": "red",
+      "bonuses": [
+        {
+          "type": "Deadeye",
+          "value": 119,
+          "description": "119% increased critical hit damage"
+        }
+      ],
+      "quality": 258.75,
+      "stats": {
+        "damage": 75.19,
+        "accuracy": 64.69,
+        "armor": null
+      },
+      "price": 1524242575,
+      "bids": 27,
+      "seller": {
+        "id": 3905065,
+        "name": "Kunja"
+      },
+      "buyer": {
+        "id": 2493924,
+        "name": "KindaEpicMoah"
+      },
+      "endTime": 1795946456
+    },
+    {
+      "id": 596017,
+      "itemId": 614,
+      "uid": 9567350768,
+      "name": "Diamond Bladed Knife",
+      "kind": "Weapon",
+      "subType": "Piercing",
+      "slot": "Melee",
+      "rarity": "yellow",
+      "bonuses": [
+        {
+          "type": "Plunder",
+          "value": 21,
+          "description": "21% increased money mugged on final hit"
+        }
+      ],
+      "quality": 158.4,
+      "stats": {
+        "damage": 69.75,
+        "accuracy": 68.1,
+        "armor": null
+      },
+      "price": 397363244,
+      "bids": 9,
+      "seller": {
+        "id": 1458618,
+        "name": "Iceywater"
+      },
+      "buyer": {
+        "id": 3707706,
+        "name": "Navanod66"
+      },
+      "endTime": 1795946855
+    },
+    {
+      "id": 596401,
+      "itemId": 252,
+      "uid": 22116601336,
+      "name": "Ithaca 37",
+      "kind": "Weapon",
+      "subType": "Shotgun",
+      "slot": "Primary",
+      "rarity": "orange",
+      "bonuses": [
+        {
+          "type": "Eviscerate",
+          "value": 15,
+          "description": "Eviscerates opponent causing them 15% extra damage on further hits"
+        },
+        {
+          "type": "Bleed",
+          "value": 34,
+          "description": "34% chance to apply Bleeding causing 225% damage over 9 turns"
+        }
+      ],
+      "quality": 181.32,
+      "stats": {
+        "damage": 60.93,
+        "accuracy": 68.2,
+        "armor": null
+      },
+      "price": 817236275,
+      "bids": 17,
+      "seller": {
+        "id": 3044474,
+        "name": "Shinvash"
+      },
+      "buyer": {
+        "id": 3747446,
+        "name": "Scanar"
+      },
+      "endTime": 1795947600
+    },
+    {
+      "id": 594369,
+      "itemId": 217,
+      "uid": 15837092468,
+      "name": "Claymore Sword",
+      "kind": "Weapon",
+      "subType": "Slashing",
+      "slot": "Melee",
+      "rarity": "yellow",
+      "bonuses": [
+        {
+          "type": "Wind-up",
+          "value": 140,
+          "description": "140% increased damage after winding up"
+        }
+      ],
+      "quality": 138.89,
+      "stats": {
+        "damage": 64.58,
+        "accuracy": 55.31,
+        "armor": null
+      },
+      "price": 33965727,
+      "bids": 11,
+      "seller": {
+        "id": 2581280,
+        "name": "BigDMan"
+      },
+      "buyer": {
+        "id": 3770873,
+        "name": "ReggyF"
+      },
+      "endTime": 1795948352
+    },
+    {
+      "id": 594370,
+      "itemId": 486,
+      "uid": 22043294379,
+      "name": "TMP",
+      "kind": "Weapon",
+      "subType": "SMG",
+      "slot": "Secondary",
+      "rarity": "yellow",
+      "bonuses": [
+        {
+          "type": "Slow",
+          "value": 20,
+          "description": "20% chance to Slow opponent reducing Speed by 25% (x3)"
+        }
+      ],
+      "quality": 113.7,
+      "stats": {
+        "damage": 44.97,
+        "accuracy": 49.4,
+        "armor": null
+      },
+      "price": 22325884,
+      "bids": 8,
+      "seller": {
+        "id": 2581280,
+        "name": "BigDMan"
+      },
+      "buyer": {
+        "id": 3624998,
+        "name": "HuginsRage"
+      },
+      "endTime": 1795948358
+    },
+    {
+      "id": 594371,
+      "itemId": 30,
+      "uid": 21845177727,
+      "name": "Steyr AUG",
+      "kind": "Weapon",
+      "subType": "Rifle",
+      "slot": "Primary",
+      "rarity": "yellow",
+      "bonuses": [
+        {
+          "type": "Disarm",
+          "value": 3,
+          "description": "Disables an opponent's weapon upon a hand or arm hit for 3 turns"
+        }
+      ],
+      "quality": 102.01,
+      "stats": {
+        "damage": 70.51,
+        "accuracy": 48.69,
+        "armor": null
+      },
+      "price": 55555556,
+      "bids": 10,
+      "seller": {
+        "id": 2581280,
+        "name": "BigDMan"
+      },
+      "buyer": {
+        "id": 2784407,
+        "name": "EndlessDamnatio"
+      },
+      "endTime": 1795948362
+    },
+    {
+      "id": 594372,
+      "itemId": 189,
+      "uid": 22043293587,
+      "name": "S&W Revolver",
+      "kind": "Weapon",
+      "subType": "Pistol",
+      "slot": "Secondary",
+      "rarity": "yellow",
+      "bonuses": [
+        {
+          "type": "Wither",
+          "value": 20,
+          "description": "20% chance to Wither opponent reducing Strength by 25% (x3)"
+        }
+      ],
+      "quality": 106.13,
+      "stats": {
+        "damage": 48.54,
+        "accuracy": 58.07,
+        "armor": null
+      },
+      "price": 22100001,
+      "bids": 6,
+      "seller": {
+        "id": 2581280,
+        "name": "BigDMan"
+      },
+      "buyer": {
+        "id": 3200924,
+        "name": "Kilnation"
+      },
+      "endTime": 1795948376
+    },
+    {
+      "id": 594373,
+      "itemId": 395,
+      "uid": 22042946574,
+      "name": "Metal Nunchaku",
+      "kind": "Weapon",
+      "subType": "Clubbing",
+      "slot": "Melee",
+      "rarity": "yellow",
+      "bonuses": [
+        {
+          "type": "Plunder",
+          "value": 20,
+          "description": "20% increased money mugged on final hit"
+        }
+      ],
+      "quality": 107.63,
+      "stats": {
+        "damage": 67.86,
+        "accuracy": 63.9,
+        "armor": null
+      },
+      "price": 134000001,
+      "bids": 8,
+      "seller": {
+        "id": 2581280,
+        "name": "BigDMan"
+      },
+      "buyer": {
+        "id": 3459156,
+        "name": "BenMitN"
+      },
+      "endTime": 1795948379
+    },
+    {
+      "id": 596743,
+      "itemId": 108,
+      "uid": 18147702274,
+      "name": "9mm Uzi",
+      "kind": "Weapon",
+      "subType": "SMG",
+      "slot": "Primary",
+      "rarity": "yellow",
+      "bonuses": [
+        {
+          "type": "Quicken",
+          "value": 57,
+          "description": "57% increased passive speed while using this weapon"
+        }
+      ],
+      "quality": 118.99,
+      "stats": {
+        "damage": 72.59,
+        "accuracy": 47.31,
+        "armor": null
+      },
+      "price": 27406792,
+      "bids": 5,
+      "seller": {
+        "id": 4059969,
+        "name": "Ghostface23"
+      },
+      "buyer": {
+        "id": 3459156,
+        "name": "BenMitN"
+      },
+      "endTime": 1795948975
+    },
+    {
+      "id": 596749,
+      "itemId": 173,
+      "uid": 22102295772,
+      "name": "Butterfly Knife",
+      "kind": "Weapon",
+      "subType": "Piercing",
+      "slot": "Melee",
+      "rarity": "yellow",
+      "bonuses": [
+        {
+          "type": "Penetrate",
+          "value": 27,
+          "description": "Ignores 27% of armor mitigation"
+        }
+      ],
+      "quality": 103.87,
+      "stats": {
+        "damage": 30.66,
+        "accuracy": 58.73,
+        "armor": null
+      },
+      "price": 33001001,
+      "bids": 5,
+      "seller": {
+        "id": 4260194,
+        "name": "McTom"
+      },
+      "buyer": {
+        "id": 3458835,
+        "name": "dairyhouse"
+      },
+      "endTime": 1795950442
+    },
+    {
+      "id": 596750,
+      "itemId": 667,
+      "uid": 21527331676,
+      "name": "Assault Pants",
+      "kind": "Armor",
+      "subType": null,
+      "slot": null,
+      "rarity": "yellow",
+      "bonuses": [
+        {
+          "type": "Impenetrable",
+          "value": 22,
+          "description": "22% decreased incoming bullet damage"
+        }
+      ],
+      "quality": 16.14,
+      "stats": {
+        "damage": null,
+        "accuracy": null,
+        "armor": 46.81
+      },
+      "price": 174019300,
+      "bids": 9,
+      "seller": {
+        "id": 3824063,
+        "name": "Axujenas"
+      },
+      "buyer": {
+        "id": 3126700,
+        "name": "Bravezimm"
+      },
+      "endTime": 1795951020
+    },
+    {
+      "id": 596023,
+      "itemId": 489,
+      "uid": 12833841513,
+      "name": "Luger",
+      "kind": "Weapon",
+      "subType": "Pistol",
+      "slot": "Secondary",
+      "rarity": "yellow",
+      "bonuses": [
+        {
+          "type": "Specialist",
+          "value": 22,
+          "description": "22% increased damage but limited to a single magazine"
+        }
+      ],
+      "quality": 111.31,
+      "stats": {
+        "damage": 41.09,
+        "accuracy": 53.04,
+        "armor": null
+      },
+      "price": 22010001,
+      "bids": 3,
+      "seller": {
+        "id": 2643297,
+        "name": "Fpj"
+      },
+      "buyer": {
+        "id": 4493474,
+        "name": "ThatGuy38347188"
+      },
+      "endTime": 1795951560
+    },
+    {
+      "id": 596771,
+      "itemId": 612,
+      "uid": 20734306022,
+      "name": "Tavor TAR-21",
+      "kind": "Weapon",
+      "subType": "Rifle",
+      "slot": "Primary",
+      "rarity": "orange",
+      "bonuses": [
+        {
+          "type": "Specialist",
+          "value": 26,
+          "description": "26% increased damage but limited to a single magazine"
+        },
+        {
+          "type": "Assassinate",
+          "value": 72,
+          "description": "72% increased damage on the first turn"
+        }
+      ],
+      "quality": 154.38,
+      "stats": {
+        "damage": 74.77,
+        "accuracy": 57.67,
+        "armor": null
+      },
+      "price": 1081391301,
+      "bids": 16,
+      "seller": {
+        "id": 2164508,
+        "name": "lazykier"
+      },
+      "buyer": {
+        "id": 2032117,
+        "name": "Indent"
+      },
+      "endTime": 1795958913
+    },
+    {
+      "id": 596092,
+      "itemId": 665,
+      "uid": 12363527024,
+      "name": "Assault Helmet",
+      "kind": "Armor",
+      "subType": null,
+      "slot": null,
+      "rarity": "yellow",
+      "bonuses": [
+        {
+          "type": "Impenetrable",
+          "value": 20,
+          "description": "20% decreased incoming bullet damage"
+        }
+      ],
+      "quality": 26.99,
+      "stats": {
+        "damage": null,
+        "accuracy": null,
+        "armor": 47.35
+      },
+      "price": 66000001,
+      "bids": 6,
+      "seller": {
+        "id": 286890,
+        "name": "II-STEER-II"
+      },
+      "buyer": {
+        "id": 4053483,
+        "name": "Ullier"
+      },
+      "endTime": 1795967587
+    },
+    {
+      "id": 596826,
+      "itemId": 23,
+      "uid": 22012978815,
+      "name": "Benelli M1 Tactical",
+      "kind": "Weapon",
+      "subType": "Shotgun",
+      "slot": "Primary",
+      "rarity": "orange",
+      "bonuses": [
+        {
+          "type": "Cripple",
+          "value": 21,
+          "description": "21% chance to Cripple opponent reducing Dexterity by 25% (x3)"
+        },
+        {
+          "type": "Deadly",
+          "value": 6,
+          "description": "6% chance of a deadly hit"
+        }
+      ],
+      "quality": 159.94,
+      "stats": {
+        "damage": 47.55,
+        "accuracy": 72.44,
+        "armor": null
+      },
+      "price": 155556,
+      "bids": 4,
+      "seller": {
+        "id": 3880932,
+        "name": "Opie"
+      },
+      "buyer": {
+        "id": 4041998,
+        "name": "Pyrostormz"
+      },
+      "endTime": 1795970828
+    },
+    {
+      "id": 596155,
+      "itemId": 659,
+      "uid": 21386562025,
+      "name": "Riot Gloves",
+      "kind": "Armor",
+      "subType": null,
+      "slot": null,
+      "rarity": "yellow",
+      "bonuses": [
+        {
+          "type": "Impregnable",
+          "value": 21,
+          "description": "21% decreased incoming melee damage"
+        }
+      ],
+      "quality": 37.66,
+      "stats": {
+        "damage": null,
+        "accuracy": null,
+        "armor": 46.88
+      },
+      "price": 10025181,
+      "bids": 5,
+      "seller": {
+        "id": 3331868,
+        "name": "Krabs"
+      },
+      "buyer": {
+        "id": 3739568,
+        "name": "Just53"
+      },
+      "endTime": 1795975925
+    },
+    {
+      "id": 596863,
+      "itemId": 484,
+      "uid": 22134894605,
+      "name": "AK74U",
+      "kind": "Weapon",
+      "subType": "SMG",
+      "slot": "Primary",
+      "rarity": "yellow",
+      "bonuses": [
+        {
+          "type": "Slow",
+          "value": 21,
+          "description": "21% chance to Slow opponent reducing Speed by 25% (x3)"
+        }
+      ],
+      "quality": 102.82,
+      "stats": {
+        "damage": 51.64,
+        "accuracy": 45.64,
+        "armor": null
+      },
+      "price": 0,
+      "bids": 0,
+      "seller": {
+        "id": 2188020,
+        "name": "Joshi"
+      },
+      "buyer": null,
+      "endTime": 1795978481
+    },
+    {
+      "id": 596874,
+      "itemId": 146,
+      "uid": 22134995465,
+      "name": "Yasukuni Sword",
+      "kind": "Weapon",
+      "subType": "Slashing",
+      "slot": "Melee",
+      "rarity": "yellow",
+      "bonuses": [
+        {
+          "type": "Rage",
+          "value": 5,
+          "description": "5% chance of striking 2-8 times in a single turn"
+        }
+      ],
+      "quality": 133.89,
+      "stats": {
+        "damage": 73.37,
+        "accuracy": 54.02,
+        "armor": null
+      },
+      "price": 0,
+      "bids": 0,
+      "seller": {
+        "id": 4446800,
+        "name": "Dale-"
+      },
+      "buyer": null,
+      "endTime": 1795980105
+    },
+    {
+      "id": 596875,
+      "itemId": 146,
+      "uid": 22135026679,
+      "name": "Yasukuni Sword",
+      "kind": "Weapon",
+      "subType": "Slashing",
+      "slot": "Melee",
+      "rarity": "yellow",
+      "bonuses": [
+        {
+          "type": "Berserk",
+          "value": 25,
+          "description": "25% increased damage but 12.5% reduced hit chance"
+        }
+      ],
+      "quality": 122.72,
+      "stats": {
+        "damage": 72.26,
+        "accuracy": 54.01,
+        "armor": null
+      },
+      "price": 0,
+      "bids": 0,
+      "seller": {
+        "id": 4446800,
+        "name": "Dale-"
+      },
+      "buyer": null,
+      "endTime": 1795980109
+    },
+    {
+      "id": 596876,
+      "itemId": 17,
+      "uid": 22135028821,
+      "name": "Beretta 92FS",
+      "kind": "Weapon",
+      "subType": "Pistol",
+      "slot": "Secondary",
+      "rarity": "yellow",
+      "bonuses": [
+        {
+          "type": "Expose",
+          "value": 7,
+          "description": "7% increased critical hit rate"
+        }
+      ],
+      "quality": 109.89,
+      "stats": {
+        "damage": 54.55,
+        "accuracy": 55.43,
+        "armor": null
+      },
+      "price": 0,
+      "bids": 0,
+      "seller": {
+        "id": 4446800,
+        "name": "Dale-"
+      },
+      "buyer": null,
+      "endTime": 1795980384
+    },
+    {
+      "id": 596894,
+      "itemId": 1155,
+      "uid": 22131039056,
+      "name": "PKM",
+      "kind": "Weapon",
+      "subType": "Machine gun",
+      "slot": "Primary",
+      "rarity": "orange",
+      "bonuses": [
+        {
+          "type": "Expose",
+          "value": 12,
+          "description": "12% increased critical hit rate"
+        },
+        {
+          "type": "Specialist",
+          "value": 23,
+          "description": "23% increased damage but limited to a single magazine"
+        }
+      ],
+      "quality": 151.74,
+      "stats": {
+        "damage": 79.77,
+        "accuracy": 50.4,
+        "armor": null
+      },
+      "price": 4195601,
+      "bids": 5,
+      "seller": {
+        "id": 4013233,
+        "name": "Rapiduletz"
+      },
+      "buyer": {
+        "id": 1395147,
+        "name": "MasterSenpai420"
+      },
+      "endTime": 1795981768
+    },
+    {
+      "id": 596551,
+      "itemId": 644,
+      "uid": 22114722317,
+      "name": "Welding Helmet",
+      "kind": "Armor",
+      "subType": null,
+      "slot": null,
+      "rarity": null,
+      "bonuses": [],
+      "quality": 42.4,
+      "stats": {
+        "damage": null,
+        "accuracy": null,
+        "armor": 36.12
+      },
+      "price": 3000001,
+      "bids": 7,
+      "seller": {
+        "id": 2823559,
+        "name": "Brati6ka"
+      },
+      "buyer": {
+        "id": 179208,
+        "name": "Tim"
+      },
+      "endTime": 1795982553
+    },
+    {
+      "id": 596553,
+      "itemId": 30,
+      "uid": 22067357604,
+      "name": "Steyr AUG",
+      "kind": "Weapon",
+      "subType": "Rifle",
+      "slot": "Primary",
+      "rarity": "red",
+      "bonuses": [
+        {
+          "type": "Conserve",
+          "value": 36,
+          "description": "36% increased ammo conservation"
+        },
+        {
+          "type": "Warlord",
+          "value": 33,
+          "description": "33% increased respect upon final hit"
+        }
+      ],
+      "quality": 249.28,
+      "stats": {
+        "damage": 77.9,
+        "accuracy": 56.03,
+        "armor": null
+      },
+      "price": 5050000003,
+      "bids": 19,
+      "seller": {
+        "id": 3631262,
+        "name": "TheCulturedOne"
+      },
+      "buyer": {
+        "id": 1901987,
+        "name": "Cursed"
+      },
+      "endTime": 1795982681
+    },
+    {
+      "id": 596554,
+      "itemId": 612,
+      "uid": 22067375514,
+      "name": "Tavor TAR-21",
+      "kind": "Weapon",
+      "subType": "Rifle",
+      "slot": "Primary",
+      "rarity": "red",
+      "bonuses": [
+        {
+          "type": "Penetrate",
+          "value": 42,
+          "description": "Ignores 42% of armor mitigation"
+        }
+      ],
+      "quality": 242.32,
+      "stats": {
+        "damage": 79.08,
+        "accuracy": 62.16,
+        "armor": null
+      },
+      "price": 5000000001,
+      "bids": 20,
+      "seller": {
+        "id": 3631262,
+        "name": "TheCulturedOne"
+      },
+      "buyer": {
+        "id": 2748100,
+        "name": "Ernichiwa"
+      },
+      "endTime": 1795982688
+    },
+    {
+      "id": 596555,
+      "itemId": 27,
+      "uid": 21861784161,
+      "name": "M4A1 Colt Carbine",
+      "kind": "Weapon",
+      "subType": "Rifle",
+      "slot": "Primary",
+      "rarity": "red",
+      "bonuses": [
+        {
+          "type": "Assassinate",
+          "value": 141,
+          "description": "141% increased damage on the first turn"
+        }
+      ],
+      "quality": 299.57,
+      "stats": {
+        "damage": 72.63,
+        "accuracy": 59.32,
+        "armor": null
+      },
+      "price": 313103,
+      "bids": 15,
+      "seller": {
+        "id": 3631262,
+        "name": "TheCulturedOne"
+      },
+      "buyer": {
+        "id": 1268021,
+        "name": "Toxin"
+      },
+      "endTime": 1795982750
+    },
+    {
+      "id": 596917,
+      "itemId": 243,
+      "uid": 22062409079,
+      "name": "Taurus PT92",
+      "kind": "Weapon",
+      "subType": "Pistol",
+      "slot": "Secondary",
+      "rarity": "red",
+      "bonuses": [
+        {
+          "type": "Cupid",
+          "value": 84,
+          "description": "84% increased Heart damage"
+        },
+        {
+          "type": "Double Tap",
+          "value": 47,
+          "description": "47% chance of firing twice in a single turn"
+        }
+      ],
+      "quality": 254.95,
+      "stats": {
+        "damage": 43.92,
+        "accuracy": 68.58,
+        "armor": null
+      },
+      "price": 500001,
+      "bids": 4,
+      "seller": {
+        "id": 3459156,
+        "name": "BenMitN"
+      },
+      "buyer": {
+        "id": 3973971,
+        "name": "Narq"
+      },
+      "endTime": 1795985123
+    },
+    {
+      "id": 596926,
+      "itemId": 655,
+      "uid": 22073772590,
+      "name": "Riot Helmet",
+      "kind": "Armor",
+      "subType": null,
+      "slot": null,
+      "rarity": "yellow",
+      "bonuses": [
+        {
+          "type": "Impregnable",
+          "value": 22,
+          "description": "22% decreased incoming melee damage"
+        }
+      ],
+      "quality": 4.51,
+      "stats": {
+        "damage": null,
+        "accuracy": null,
+        "armor": 35.23
+      },
+      "price": 1124863,
+      "bids": 6,
+      "seller": {
+        "id": 2035651,
+        "name": "Lehawa"
+      },
+      "buyer": {
+        "id": 3739568,
+        "name": "Just53"
+      },
+      "endTime": 1795985942
+    },
+    {
+      "id": 595865,
+      "itemId": 16,
+      "uid": 12303859756,
+      "name": "USP",
+      "kind": "Weapon",
+      "subType": "Pistol",
+      "slot": "Secondary",
+      "rarity": "orange",
+      "bonuses": [
+        {
+          "type": "Wither",
+          "value": 38,
+          "description": "38% chance to Wither opponent reducing Strength by 25% (x3)"
+        },
+        {
+          "type": "Motivation",
+          "value": 16,
+          "description": "16% chance to Motivate self increasing all stats by 10% (x5)"
+        }
+      ],
+      "quality": 190.23,
+      "stats": {
+        "damage": 56.82,
+        "accuracy": 64.2,
+        "armor": null
+      },
+      "price": 370000000,
+      "bids": 27,
+      "seller": {
+        "id": 2559571,
+        "name": "Oook"
+      },
+      "buyer": {
+        "id": 3747446,
+        "name": "Scanar"
+      },
+      "endTime": 1795991244
+    },
+    {
+      "id": 596992,
+      "itemId": 5,
+      "uid": 18323851853,
+      "name": "Pen Knife",
+      "kind": "Weapon",
+      "subType": "Piercing",
+      "slot": "Melee",
+      "rarity": "red",
+      "bonuses": [
+        {
+          "type": "Plunder",
+          "value": 39,
+          "description": "39% increased money mugged on final hit"
+        }
+      ],
+      "quality": 225.84,
+      "stats": {
+        "damage": 35.11,
+        "accuracy": 53.47,
+        "armor": null
+      },
+      "price": 6,
+      "bids": 4,
+      "seller": {
+        "id": 3862091,
+        "name": "SoSauced"
+      },
+      "buyer": {
+        "id": 2875236,
+        "name": "Amun"
+      },
+      "endTime": 1795996844
+    },
+    {
+      "id": 596740,
+      "itemId": 657,
+      "uid": 22117959012,
+      "name": "Riot Pants",
+      "kind": "Armor",
+      "subType": null,
+      "slot": null,
+      "rarity": "yellow",
+      "bonuses": [
+        {
+          "type": "Impregnable",
+          "value": 24,
+          "description": "24% decreased incoming melee damage"
+        }
+      ],
+      "quality": 7.47,
+      "stats": {
+        "damage": null,
+        "accuracy": null,
+        "armor": 45.37
+      },
+      "price": 200001,
+      "bids": 4,
+      "seller": {
+        "id": 1152202,
+        "name": "Idler"
+      },
+      "buyer": {
+        "id": 2167092,
+        "name": "KimmieKimber"
+      },
+      "endTime": 1796032299
+    },
+    {
+      "id": 596598,
+      "itemId": 661,
+      "uid": 22122582400,
+      "name": "Dune Vest",
+      "kind": "Armor",
+      "subType": null,
+      "slot": null,
+      "rarity": "yellow",
+      "bonuses": [
+        {
+          "type": "Insurmountable",
+          "value": 33,
+          "description": "33% decreased incoming damage when below ¼ life"
+        }
+      ],
+      "quality": 49.78,
+      "stats": {
+        "damage": null,
+        "accuracy": null,
+        "armor": 46.49
+      },
+      "price": 1000001,
+      "bids": 4,
+      "seller": {
+        "id": 1895784,
+        "name": "MBS"
+      },
+      "buyer": {
+        "id": 3550404,
+        "name": "Dark_Diamonds"
+      },
+      "endTime": 1796071870
+    },
+    {
+      "id": 596678,
+      "itemId": 1355,
+      "uid": 17806137064,
+      "name": "Vanguard Respirator",
+      "kind": "Armor",
+      "subType": null,
+      "slot": null,
+      "rarity": "orange",
+      "bonuses": [
+        {
+          "type": "Irrepressible",
+          "value": 36,
+          "description": "36% increased passive dexterity"
+        }
+      ],
+      "quality": 32.41,
+      "stats": {
+        "damage": null,
+        "accuracy": null,
+        "armor": 49.62
+      },
+      "price": 2600000001,
+      "bids": 8,
+      "seller": {
+        "id": 2951121,
+        "name": "Cloudyyyy"
+      },
+      "buyer": {
+        "id": 832975,
+        "name": "Tomazo"
+      },
+      "endTime": 1796091433
+    },
+    {
+      "id": 597038,
+      "itemId": 483,
+      "uid": 22140520964,
+      "name": "MP5k",
+      "kind": "Weapon",
+      "subType": "SMG",
+      "slot": "Secondary",
+      "rarity": "orange",
+      "bonuses": [
+        {
+          "type": "Throttle",
+          "value": 79,
+          "description": "79% increased Throat damage"
+        },
+        {
+          "type": "Conserve",
+          "value": 27,
+          "description": "27% increased ammo conservation"
+        }
+      ],
+      "quality": 203.75,
+      "stats": {
+        "damage": 52.91,
+        "accuracy": 61.46,
+        "armor": null
+      },
+      "price": 1,
+      "bids": 1,
+      "seller": {
+        "id": 1592807,
+        "name": "shak"
+      },
+      "buyer": {
+        "id": 4611838,
+        "name": "Dr_Deen"
+      },
+      "endTime": 1796098150
+    },
+    {
+      "id": 596710,
+      "itemId": 832,
+      "uid": 8742403148,
+      "name": "Riding Crop",
+      "kind": "Weapon",
+      "subType": "Slashing",
+      "slot": "Melee",
+      "rarity": null,
+      "bonuses": [],
+      "quality": 6.8,
+      "stats": {
+        "damage": 21.67,
+        "accuracy": 54.01,
+        "armor": null
+      },
+      "price": 100001,
+      "bids": 6,
+      "seller": {
+        "id": 177232,
+        "name": "Mara"
+      },
+      "buyer": {
+        "id": 4020537,
+        "name": "AUDY"
+      },
+      "endTime": 1796105108
+    },
+    {
+      "id": 595294,
+      "itemId": 684,
+      "uid": 22073889122,
+      "name": "EOD Gloves",
+      "kind": "Armor",
+      "subType": null,
+      "slot": null,
+      "rarity": "red",
+      "bonuses": [
+        {
+          "type": "Impassable",
+          "value": 20,
+          "description": "20% chance to fully block incoming damage"
+        }
+      ],
+      "quality": 30.57,
+      "stats": {
+        "damage": null,
+        "accuracy": null,
+        "armor": 56.53
+      },
+      "price": 5450000001,
+      "bids": 10,
+      "seller": {
+        "id": 3501161,
+        "name": "Tornwebadmin"
+      },
+      "buyer": {
+        "id": 2441901,
+        "name": "Meow"
+      },
+      "endTime": 1796134320
+    },
+    {
+      "id": 595315,
+      "itemId": 644,
+      "uid": 3824713234,
+      "name": "Welding Helmet",
+      "kind": "Armor",
+      "subType": null,
+      "slot": null,
+      "rarity": null,
+      "bonuses": [],
+      "quality": 30.31,
+      "stats": {
+        "damage": null,
+        "accuracy": null,
+        "armor": 35.52
+      },
+      "price": 750000001,
+      "bids": 13,
+      "seller": {
+        "id": 2362436,
+        "name": "bombel"
+      },
+      "buyer": {
+        "id": 1644039,
+        "name": "GhetoSmoker"
+      },
+      "endTime": 1796137036
+    },
+    {
+      "id": 596879,
+      "itemId": 659,
+      "uid": 22078283202,
+      "name": "Riot Gloves",
+      "kind": "Armor",
+      "subType": null,
+      "slot": null,
+      "rarity": "yellow",
+      "bonuses": [
+        {
+          "type": "Impregnable",
+          "value": 21,
+          "description": "21% decreased incoming melee damage"
+        }
+      ],
+      "quality": 67.56,
+      "stats": {
+        "damage": null,
+        "accuracy": null,
+        "armor": 48.38
+      },
+      "price": 11112,
+      "bids": 4,
+      "seller": {
+        "id": 2812450,
+        "name": "Mark_rogers"
+      },
+      "buyer": {
+        "id": 4601438,
+        "name": "FarrahTheGodess"
+      },
+      "endTime": 1796153912
+    },
+    {
+      "id": 595469,
+      "itemId": 248,
+      "uid": 22068716839,
+      "name": "Qsz-92",
+      "kind": "Weapon",
+      "subType": "Pistol",
+      "slot": "Secondary",
+      "rarity": "orange",
+      "bonuses": [
+        {
+          "type": "Cupid",
+          "value": 87,
+          "description": "87% increased Heart damage"
+        },
+        {
+          "type": "Disarm",
+          "value": 3,
+          "description": "Disables an opponent's weapon upon a hand or arm hit for 3 turns"
+        }
+      ],
+      "quality": 165.36,
+      "stats": {
+        "damage": 72.22,
+        "accuracy": 59.31,
+        "armor": null
+      },
+      "price": 3000001,
+      "bids": 7,
+      "seller": {
+        "id": 3960057,
+        "name": "Paintgod"
+      },
+      "buyer": {
+        "id": 3166898,
+        "name": "Melchizedek7"
+      },
+      "endTime": 1796160933
+    },
+    {
+      "id": 595475,
+      "itemId": 17,
+      "uid": 21248955125,
+      "name": "Beretta 92FS",
+      "kind": "Weapon",
+      "subType": "Pistol",
+      "slot": "Secondary",
+      "rarity": "red",
+      "bonuses": [
+        {
+          "type": "Assassinate",
+          "value": 87,
+          "description": "87% increased damage on the first turn"
+        },
+        {
+          "type": "Execute",
+          "value": 24,
+          "description": "Instantly defeats a target if they're below 24% life"
+        }
+      ],
+      "quality": 255.29,
+      "stats": {
+        "damage": 62.11,
+        "accuracy": 62.42,
+        "armor": null
+      },
+      "price": 1010000001,
+      "bids": 35,
+      "seller": {
+        "id": 3821642,
+        "name": "Ree"
+      },
+      "buyer": {
+        "id": 577807,
+        "name": "s0ldierGurl"
+      },
+      "endTime": 1796161571
+    },
+    {
+      "id": 595887,
+      "itemId": 486,
+      "uid": 21436720367,
+      "name": "TMP",
+      "kind": "Weapon",
+      "subType": "SMG",
+      "slot": "Secondary",
+      "rarity": "orange",
+      "bonuses": [
+        {
+          "type": "Revitalize",
+          "value": 10,
+          "description": "10% chance of restoring energy used upon final hit"
+        },
+        {
+          "type": "Specialist",
+          "value": 29,
+          "description": "29% increased damage but limited to a single magazine"
+        }
+      ],
+      "quality": 170.52,
+      "stats": {
+        "damage": 48.96,
+        "accuracy": 51.09,
+        "armor": null
+      },
+      "price": 1010003,
+      "bids": 12,
+      "seller": {
+        "id": 2773692,
+        "name": "IvaBiggen"
+      },
+      "buyer": {
+        "id": 4214807,
+        "name": "darkside002"
+      },
+      "endTime": 1796168509
+    },
+    {
+      "id": 595704,
+      "itemId": 248,
+      "uid": 13092936914,
+      "name": "Qsz-92",
+      "kind": "Weapon",
+      "subType": "Pistol",
+      "slot": "Secondary",
+      "rarity": "orange",
+      "bonuses": [
+        {
+          "type": "Expose",
+          "value": 11,
+          "description": "11% increased critical hit rate"
+        },
+        {
+          "type": "Quicken",
+          "value": 60,
+          "description": "60% increased passive speed while using this weapon"
+        }
+      ],
+      "quality": 153.38,
+      "stats": {
+        "damage": 70.27,
+        "accuracy": 60.07,
+        "armor": null
+      },
+      "price": 140000002,
+      "bids": 20,
+      "seller": {
+        "id": 2065055,
+        "name": "Deiform"
+      },
+      "buyer": {
+        "id": 1395147,
+        "name": "MasterSenpai420"
+      },
+      "endTime": 1796228738
+    },
+    {
+      "id": 595937,
+      "itemId": 665,
+      "uid": 12527201253,
+      "name": "Assault Helmet",
+      "kind": "Armor",
+      "subType": null,
+      "slot": null,
+      "rarity": "yellow",
+      "bonuses": [
+        {
+          "type": "Impenetrable",
+          "value": 28,
+          "description": "28% decreased incoming bullet damage"
+        }
+      ],
+      "quality": 57.7,
+      "stats": {
+        "damage": null,
+        "accuracy": null,
+        "armor": 48.89
+      },
+      "price": 8728783,
+      "bids": 11,
+      "seller": {
+        "id": 2413505,
+        "name": "Zukoji"
+      },
+      "buyer": {
+        "id": 1725903,
+        "name": "Toxic"
+      },
+      "endTime": 1796263056
+    },
+    {
+      "id": 597053,
+      "itemId": 489,
+      "uid": 22139175446,
+      "name": "Luger",
+      "kind": "Weapon",
+      "subType": "Pistol",
+      "slot": "Secondary",
+      "rarity": "orange",
+      "bonuses": [
+        {
+          "type": "Expose",
+          "value": 7,
+          "description": "7% increased critical hit rate"
+        },
+        {
+          "type": "Assassinate",
+          "value": 72,
+          "description": "72% increased damage on the first turn"
+        }
+      ],
+      "quality": 180.04,
+      "stats": {
+        "damage": 46.04,
+        "accuracy": 54.96,
+        "armor": null
+      },
+      "price": 0,
+      "bids": 0,
+      "seller": {
+        "id": 3274570,
+        "name": "KingGoose"
+      },
+      "buyer": null,
+      "endTime": 1796278162
+    },
+    {
+      "id": 596704,
+      "itemId": 400,
+      "uid": 22127378672,
+      "name": "Guandao",
+      "kind": "Weapon",
+      "subType": "Slashing",
+      "slot": "Melee",
+      "rarity": "orange",
+      "bonuses": [
+        {
+          "type": "Double-edged",
+          "value": 13,
+          "description": "13% chance of double damage at the cost of self-injury"
+        },
+        {
+          "type": "Bloodlust",
+          "value": 12,
+          "description": "Life regenerated by 12% of damage dealt"
+        }
+      ],
+      "quality": 178.86,
+      "stats": {
+        "damage": 75.29,
+        "accuracy": 40.59,
+        "armor": null
+      },
+      "price": 690531,
+      "bids": 11,
+      "seller": {
+        "id": 4326765,
+        "name": "Mablung"
+      },
+      "buyer": {
+        "id": 4349607,
+        "name": "THE-LOYAL-SAINT"
+      },
+      "endTime": 1796447950
+    },
+    {
+      "id": 596846,
+      "itemId": 219,
+      "uid": 18315278927,
+      "name": "Enfield SA-80",
+      "kind": "Weapon",
+      "subType": "Rifle",
+      "slot": "Primary",
+      "rarity": "red",
+      "bonuses": [
+        {
+          "type": "Focus",
+          "value": 32,
+          "description": "32% increased hit chance for every miss"
+        },
+        {
+          "type": "Disarm",
+          "value": 8,
+          "description": "Disables an opponent's weapon upon a hand or arm hit for 8 turns"
+        }
+      ],
+      "quality": 266.54,
+      "stats": {
+        "damage": 77.58,
+        "accuracy": 67.07,
+        "armor": null
+      },
+      "price": 101000001,
+      "bids": 15,
+      "seller": {
+        "id": 2776748,
+        "name": "Kenny_Bits"
+      },
+      "buyer": {
+        "id": 2545245,
+        "name": "VisX"
+      },
+      "endTime": 1796493763
+    },
+    {
+      "id": 990001,
+      "itemId": 399,
+      "uid": 990001001,
+      "name": "ArmaLite M-15A4",
+      "kind": "Weapon",
+      "subType": "Rifle",
+      "slot": "Primary",
+      "rarity": "red",
+      "bonuses": [
+        {
+          "type": "Sure Shot",
+          "value": 14
+        },
+        {
+          "type": "Expose",
+          "value": 16
+        }
+      ],
+      "quality": 182.4,
+      "stats": {
+        "damage": 78.62,
+        "accuracy": 69.15,
+        "armor": null
+      },
+      "price": 2150000000,
+      "bids": 19,
+      "seller": {
+        "id": 100001,
+        "name": "DemoSellerA"
+      },
+      "buyer": {
+        "id": 100002,
+        "name": "DemoBidderB"
+      },
+      "endTime": 1795945423,
+      "_demoTag": "深水区告警演示"
+    },
+    {
+      "id": 990002,
+      "itemId": 223,
+      "uid": 990002001,
+      "name": "Jackhammer",
+      "kind": "Weapon",
+      "subType": "Shotgun",
+      "slot": "Primary",
+      "rarity": "orange",
+      "bonuses": [
+        {
+          "type": "Unlisted Future Bonus",
+          "value": 25
+        }
+      ],
+      "quality": 121.5,
+      "stats": {
+        "damage": 75.4,
+        "accuracy": 56.12,
+        "armor": null
+      },
+      "price": 380000000,
+      "bids": 5,
+      "seller": {
+        "id": 100003,
+        "name": "DemoSellerC"
+      },
+      "buyer": null,
+      "endTime": 1795946323,
+      "_demoTag": "未收录 bonus 严格缺失演示"
+    }
+  ],
+  "valuationById": {
+    "594369": {
+      "median": 36894541,
+      "p25": 33443245,
+      "p75": 40221664,
+      "panelPct": 0.7226,
+      "ttk": 24.784,
+      "ttkWhiteboard": 24.247,
+      "ttkReductionPct": -2.21,
+      "primaryTier": "Yellow",
+      "warnings": []
+    },
+    "594370": {
+      "median": 24589137,
+      "p25": 22288949,
+      "p75": 26806568,
+      "panelPct": 0.4194,
+      "ttk": 28.49,
+      "ttkWhiteboard": 28.518,
+      "ttkReductionPct": 0.1,
+      "primaryTier": "Yellow",
+      "warnings": []
+    },
+    "594371": {
+      "median": 54812918,
+      "p25": 49685450,
+      "p75": 59755908,
+      "panelPct": 0.2,
+      "ttk": 17.211,
+      "ttkWhiteboard": 17.173,
+      "ttkReductionPct": -0.22,
+      "primaryTier": "Yellow",
+      "warnings": []
+    },
+    "594372": {
+      "median": 23667057,
+      "p25": 21453125,
+      "p75": 25801335,
+      "panelPct": 0.2702,
+      "ttk": 22.768,
+      "ttkWhiteboard": 22.793,
+      "ttkReductionPct": 0.11,
+      "primaryTier": "Yellow",
+      "warnings": []
+    },
+    "594373": {
+      "median": 180943876,
+      "p25": 164017502,
+      "p75": 197261267,
+      "panelPct": 0.3321,
+      "ttk": 20.621,
+      "ttkWhiteboard": 20.382,
+      "ttkReductionPct": -1.17,
+      "primaryTier": "Yellow",
+      "warnings": []
+    },
+    "595225": {
+      "median": 48864894,
+      "p25": 44293833,
+      "p75": 53271496,
+      "panelPct": 0.5535,
+      "ttk": 14.266,
+      "ttkWhiteboard": 14.613,
+      "ttkReductionPct": 2.38,
+      "primaryTier": "Yellow",
+      "warnings": []
+    },
+    "595469": {
+      "median": 190437391,
+      "p25": 148625206,
+      "p75": 228254773,
+      "panelPct": 0.872,
+      "ttk": 16.314,
+      "ttkWhiteboard": 16.742,
+      "ttkReductionPct": 2.56,
+      "primaryTier": "Orange",
+      "warnings": []
+    },
+    "595475": {
+      "median": 1761166505,
+      "p25": 1068307461,
+      "p75": 2242963734,
+      "panelPct": 0.9894,
+      "ttk": 14.111,
+      "ttkWhiteboard": 14.935,
+      "ttkReductionPct": 5.52,
+      "primaryTier": "Red",
+      "warnings": []
+    },
+    "595704": {
+      "median": 591692940,
+      "p25": 461781611,
+      "p75": 709192332,
+      "panelPct": 0.8234,
+      "ttk": 13.403,
+      "ttkWhiteboard": 16.989,
+      "ttkReductionPct": 21.11,
+      "primaryTier": "Orange",
+      "warnings": []
+    },
+    "595865": {
+      "median": 376695308,
+      "p25": 293988578,
+      "p75": 451500104,
+      "panelPct": 0.8715,
+      "ttk": 18.291,
+      "ttkWhiteboard": 18.002,
+      "ttkReductionPct": -1.61,
+      "primaryTier": "Orange",
+      "warnings": []
+    },
+    "595887": {
+      "median": 310698239,
+      "p25": 242481739,
+      "p75": 372397224,
+      "panelPct": 0.8709,
+      "ttk": 24.965,
+      "ttkWhiteboard": 25.342,
+      "ttkReductionPct": 1.48,
+      "primaryTier": "Orange",
+      "warnings": []
+    },
+    "596015": {
+      "median": 3033228284,
+      "p25": 2077134589,
+      "p75": 4090004961,
+      "panelPct": 0.9954,
+      "ttk": 12.072,
+      "ttkWhiteboard": 18.209,
+      "ttkReductionPct": 33.7,
+      "primaryTier": "Red",
+      "warnings": []
+    },
+    "596017": {
+      "median": 587660335,
+      "p25": 532687718,
+      "p75": 640655130,
+      "panelPct": 0.8894,
+      "ttk": 18.843,
+      "ttkWhiteboard": 18.653,
+      "ttkReductionPct": -1.02,
+      "primaryTier": "Yellow",
+      "warnings": []
+    },
+    "596023": {
+      "median": 22045456,
+      "p25": 19983216,
+      "p75": 24033500,
+      "panelPct": 0.3607,
+      "ttk": 27.057,
+      "ttkWhiteboard": 28.532,
+      "ttkReductionPct": 5.17,
+      "primaryTier": "Yellow",
+      "warnings": []
+    },
+    "596394": {
+      "median": 30021520,
+      "p25": 27213160,
+      "p75": 32728839,
+      "panelPct": 0.4063,
+      "ttk": 17.25,
+      "ttkWhiteboard": 17.419,
+      "ttkReductionPct": 0.97,
+      "primaryTier": "Yellow",
+      "warnings": []
+    },
+    "596395": {
+      "median": 70593569,
+      "p25": 56370784,
+      "p75": 86386202,
+      "panelPct": 0.206,
+      "ttk": 30.137,
+      "ttkWhiteboard": 33.521,
+      "ttkReductionPct": 10.1,
+      "primaryTier": "Orange",
+      "warnings": []
+    },
+    "596396": {
+      "median": 103806644,
+      "p25": 94096063,
+      "p75": 113167854,
+      "panelPct": 0.7705,
+      "ttk": 18.854,
+      "ttkWhiteboard": 19.208,
+      "ttkReductionPct": 1.84,
+      "primaryTier": "Yellow",
+      "warnings": []
+    },
+    "596401": {
+      "median": 946412159,
+      "p25": 738619142,
+      "p75": 1134352298,
+      "panelPct": 0.8603,
+      "ttk": 12.704,
+      "ttkWhiteboard": 17.43,
+      "ttkReductionPct": 27.11,
+      "primaryTier": "Orange",
+      "warnings": []
+    },
+    "596553": {
+      "median": 8029905774,
+      "p25": 4870867252,
+      "p75": 10226623886,
+      "panelPct": 0.9885,
+      "ttk": 12.346,
+      "ttkWhiteboard": 13.93,
+      "ttkReductionPct": 11.37,
+      "primaryTier": "Red",
+      "warnings": []
+    },
+    "596554": {
+      "median": 11377619294,
+      "p25": 7791318146,
+      "p75": 15341581639,
+      "panelPct": 0.9909,
+      "ttk": 9.685,
+      "ttkWhiteboard": 12.663,
+      "ttkReductionPct": 23.52,
+      "primaryTier": "Red",
+      "warnings": []
+    },
+    "596555": {
+      "median": 886053303,
+      "p25": 606763418,
+      "p75": 1194754257,
+      "panelPct": 0.9982,
+      "ttk": 12.279,
+      "ttkWhiteboard": 13.93,
+      "ttkReductionPct": 11.86,
+      "primaryTier": "Red",
+      "warnings": []
+    },
+    "596704": {
+      "median": 279921699,
+      "p25": 218462457,
+      "p75": 335509027,
+      "panelPct": 0.8434,
+      "ttk": 24.448,
+      "ttkWhiteboard": 27.297,
+      "ttkReductionPct": 10.44,
+      "primaryTier": "Orange",
+      "warnings": []
+    },
+    "596710": {
+      "median": 91518896,
+      "p25": 80385189,
+      "p75": 103122416,
+      "panelPct": 0.2568,
+      "ttk": 72.724,
+      "ttkWhiteboard": 72.724,
+      "ttkReductionPct": 0,
+      "primaryTier": null,
+      "warnings": []
+    },
+    "596725": {
+      "median": 151367581,
+      "p25": 137207919,
+      "p75": 165017803,
+      "panelPct": 0.294,
+      "ttk": 38.126,
+      "ttkWhiteboard": 37.798,
+      "ttkReductionPct": -0.87,
+      "primaryTier": "Yellow",
+      "warnings": []
+    },
+    "596726": {
+      "median": 54309832,
+      "p25": 49229425,
+      "p75": 59207455,
+      "panelPct": 0.4357,
+      "ttk": 15.169,
+      "ttkWhiteboard": 16.694,
+      "ttkReductionPct": 9.13,
+      "primaryTier": "Yellow",
+      "warnings": []
+    },
+    "596727": {
+      "median": 57733594,
+      "p25": 52332911,
+      "p75": 62939969,
+      "panelPct": 0.2553,
+      "ttk": 16.254,
+      "ttkWhiteboard": 18.626,
+      "ttkReductionPct": 12.74,
+      "primaryTier": "Yellow",
+      "warnings": []
+    },
+    "596733": {
+      "median": 160992563,
+      "p25": 128556709,
+      "p75": 197008541,
+      "panelPct": 0.9484,
+      "ttk": 23.398,
+      "ttkWhiteboard": 23.312,
+      "ttkReductionPct": -0.37,
+      "primaryTier": "Orange",
+      "warnings": []
+    },
+    "596734": {
+      "median": 188172441,
+      "p25": 170569872,
+      "p75": 205141699,
+      "panelPct": 0.5267,
+      "ttk": 17.966,
+      "ttkWhiteboard": 18.048,
+      "ttkReductionPct": 0.45,
+      "primaryTier": "Yellow",
+      "warnings": []
+    },
+    "596735": {
+      "median": 176560360,
+      "p25": 160044042,
+      "p75": 192482449,
+      "panelPct": 0.6715,
+      "ttk": 19.9,
+      "ttkWhiteboard": 19.986,
+      "ttkReductionPct": 0.43,
+      "primaryTier": "Yellow",
+      "warnings": []
+    },
+    "596736": {
+      "median": 101674015,
+      "p25": 81189321,
+      "p75": 124419719,
+      "panelPct": 0.8393,
+      "ttk": 16.355,
+      "ttkWhiteboard": 19.1,
+      "ttkReductionPct": 14.37,
+      "primaryTier": "Orange",
+      "warnings": []
+    },
+    "596737": {
+      "median": 33438508,
+      "p25": 30310506,
+      "p75": 36453969,
+      "panelPct": 0.3967,
+      "ttk": 27.875,
+      "ttkWhiteboard": 28.145,
+      "ttkReductionPct": 0.96,
+      "primaryTier": "Yellow",
+      "warnings": []
+    },
+    "596738": {
+      "median": 72418213,
+      "p25": 65643860,
+      "p75": 78948837,
+      "panelPct": 0.8053,
+      "ttk": 12.976,
+      "ttkWhiteboard": 14.197,
+      "ttkReductionPct": 8.6,
+      "primaryTier": "Yellow",
+      "warnings": []
+    },
+    "596743": {
+      "median": 31395821,
+      "p25": 28458903,
+      "p75": 34227074,
+      "panelPct": 0.4718,
+      "ttk": 19.017,
+      "ttkWhiteboard": 21.666,
+      "ttkReductionPct": 12.23,
+      "primaryTier": "Yellow",
+      "warnings": []
+    },
+    "596749": {
+      "median": 33206551,
+      "p25": 30100248,
+      "p75": 36201094,
+      "panelPct": 0.2401,
+      "ttk": 41.393,
+      "ttkWhiteboard": 47.038,
+      "ttkReductionPct": 12,
+      "primaryTier": "Yellow",
+      "warnings": []
+    },
+    "596771": {
+      "median": 1449013701,
+      "p25": 1130870146,
+      "p75": 1736761311,
+      "panelPct": 0.8082,
+      "ttk": 10.999,
+      "ttkWhiteboard": 14.103,
+      "ttkReductionPct": 22.01,
+      "primaryTier": "Orange",
+      "warnings": []
+    },
+    "596826": {
+      "median": 428098162,
+      "p25": 259680422,
+      "p75": 545211739,
+      "panelPct": 0.8292,
+      "ttk": 14.813,
+      "ttkWhiteboard": 17.442,
+      "ttkReductionPct": 15.08,
+      "primaryTier": "Red",
+      "warnings": []
+    },
+    "596846": {
+      "median": 3505209876,
+      "p25": 2126228187,
+      "p75": 4464120009,
+      "panelPct": 0.999,
+      "ttk": 10.148,
+      "ttkWhiteboard": 11.344,
+      "ttkReductionPct": 10.54,
+      "primaryTier": "Red",
+      "warnings": []
+    },
+    "596863": {
+      "median": 24121679,
+      "p25": 21865220,
+      "p75": 26296955,
+      "panelPct": 0.2756,
+      "ttk": 23.104,
+      "ttkWhiteboard": 23.128,
+      "ttkReductionPct": 0.1,
+      "primaryTier": "Yellow",
+      "warnings": []
+    },
+    "596874": {
+      "median": 79111477,
+      "p25": 71711003,
+      "p75": 86245694,
+      "panelPct": 0.7139,
+      "ttk": 17.571,
+      "ttkWhiteboard": 20.526,
+      "ttkReductionPct": 14.4,
+      "primaryTier": "Yellow",
+      "warnings": []
+    },
+    "596875": {
+      "median": 39267980,
+      "p25": 35594662,
+      "p75": 42809139,
+      "panelPct": 0.5922,
+      "ttk": 20.359,
+      "ttkWhiteboard": 20.811,
+      "ttkReductionPct": 2.17,
+      "primaryTier": "Yellow",
+      "warnings": []
+    },
+    "596876": {
+      "median": 20354838,
+      "p25": 18450747,
+      "p75": 22190422,
+      "panelPct": 0.3326,
+      "ttk": 17.364,
+      "ttkWhiteboard": 18.859,
+      "ttkReductionPct": 7.93,
+      "primaryTier": "Yellow",
+      "warnings": []
+    },
+    "596894": {
+      "median": 569140834,
+      "p25": 444181016,
+      "p75": 682161791,
+      "panelPct": 0.8042,
+      "ttk": 12.315,
+      "ttkWhiteboard": 14.879,
+      "ttkReductionPct": 17.23,
+      "primaryTier": "Orange",
+      "warnings": []
+    },
+    "596917": {
+      "median": 508019870,
+      "p25": 308160198,
+      "p75": 646997398,
+      "panelPct": 0.9913,
+      "ttk": 18.404,
+      "ttkWhiteboard": 23.767,
+      "ttkReductionPct": 22.57,
+      "primaryTier": "Red",
+      "warnings": []
+    },
+    "596992": {
+      "median": 726666357,
+      "p25": 497616296,
+      "p75": 979836901,
+      "panelPct": 0.9753,
+      "ttk": 45.093,
+      "ttkWhiteboard": 45.804,
+      "ttkReductionPct": 1.55,
+      "primaryTier": "Red",
+      "warnings": []
+    },
+    "597038": {
+      "median": 152777908,
+      "p25": 119234190,
+      "p75": 183116805,
+      "panelPct": 0.9582,
+      "ttk": 19.239,
+      "ttkWhiteboard": 20.969,
+      "ttkReductionPct": 8.25,
+      "primaryTier": "Orange",
+      "warnings": []
+    },
+    "597053": {
+      "median": 133456987,
+      "p25": 104155345,
+      "p75": 159959103,
+      "panelPct": 0.8974,
+      "ttk": 21.587,
+      "ttkWhiteboard": 24.631,
+      "ttkReductionPct": 12.36,
+      "primaryTier": "Orange",
+      "warnings": []
+    },
+    "990001": {
+      "median": 5820410000,
+      "p25": 3550450100,
+      "p75": 7391920700,
+      "panelPct": 0.991,
+      "ttk": 10.42,
+      "ttkWhiteboard": 17.66,
+      "ttkReductionPct": 41,
+      "primaryTier": "Red",
+      "warnings": [
+        "极深水区（ArmaLite M-15A4 Red 高输出组合）样本稀少，参考价可能系统性偏高，请谨慎参考"
+      ]
+    }
+  }
+}

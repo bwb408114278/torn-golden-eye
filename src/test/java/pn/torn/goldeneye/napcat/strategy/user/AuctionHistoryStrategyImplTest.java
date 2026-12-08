@@ -4,20 +4,22 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import pn.torn.goldeneye.repository.dao.torn.TornAuctionDAO;
+import pn.torn.goldeneye.torn.service.auction.AuctionQueryParamResolver;
+import pn.torn.goldeneye.torn.service.auction.image.AuctionTableDocumentAssembler;
+import pn.torn.goldeneye.torn.service.auction.valuation.WeaponValuationFormatter;
+import pn.torn.goldeneye.utils.image.render.TableImageRenderer;
 
 import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.mockito.Mockito.mock;
 
 /**
  * 拍卖历史物品条件构建测试。
  *
- * <p>覆盖套装别名一次查询整套装备的展开行为、单部位别名保持物品全名精确匹配，
- * 以及未登记别名回退到左起字母模糊匹配的原有能力。</p>
- *
  * @author Bai
- * @version 1.6.5
+ * @version 1.9.9
  * @since 2026.09.17
  */
 @DisplayName("拍卖历史物品条件构建测试")
@@ -27,8 +29,12 @@ class AuctionHistoryStrategyImplTest {
 
     @BeforeEach
     void setUp() {
-        // 物品条件构建为纯映射逻辑，不访问数据库，DAO 仅用于满足构造依赖
-        strategy = new AuctionHistoryStrategyImpl(new TornAuctionDAO());
+        // 物品条件构建为纯映射逻辑，不访问数据库与渲染器
+        strategy = new AuctionHistoryStrategyImpl(
+                new TornAuctionDAO(),
+                new AuctionQueryParamResolver(),
+                new AuctionTableDocumentAssembler(new WeaponValuationFormatter()),
+                mock(TableImageRenderer.class));
     }
 
     @Test

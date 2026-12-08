@@ -15,7 +15,7 @@ import java.util.Map;
  * 动态文本统一HTML转义，样式只来自受控枚举，不接受调用方传入class、CSS、URL或其他属性。
  *
  * @author Bai
- * @version 1.9.0
+ * @version 1.9.9
  * @since 2026.08.31
  */
 @Component
@@ -244,6 +244,10 @@ public class HtmlTableMarkupRenderer {
             case OC_GROUP_ENTRY -> "cell-oc-entry";
             case OC_GROUP_CORE -> "cell-oc-core";
             case OC_GROUP_CHAIN -> "cell-oc-chain";
+            case AUCTION_YELLOW -> "cell-auction-yellow";
+            case AUCTION_ORANGE -> "cell-auction-orange";
+            case AUCTION_RED -> "cell-auction-red";
+            case AUCTION_NONE -> "cell-auction-none";
         };
     }
 

@@ -7,7 +7,7 @@ import lombok.NoArgsConstructor;
  * 配置常量
  *
  * @author Bai
- * @version 1.8.0
+ * @version 1.9.9
  * @since 2025.09.17
  */
 @NoArgsConstructor(access = AccessLevel.NONE)
@@ -62,6 +62,10 @@ public class SettingConstants {
      * 配置Key - 拍卖记录读取时间
      */
     public static final String KEY_AUCTION_LOAD = "AUCTION_LOAD_DATE";
+    /**
+     * 配置Key - 当前在拍挂单内部滚动短ID游标
+     */
+    public static final String KEY_AUCTION_ONGOING_SHORT_ID = "AUCTION_ONGOING_SHORT_ID_CURSOR";
     /**
      * 配置Key - 收取物品读取时间
      */

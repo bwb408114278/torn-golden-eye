@@ -7,7 +7,7 @@ import lombok.NoArgsConstructor;
  * Bot指令
  *
  * @author Bai
- * @version 1.9.3
+ * @version 1.9.9
  * @since 2025.08.04
  */
 @NoArgsConstructor(access = AccessLevel.NONE)
@@ -170,6 +170,14 @@ public class BotCommands {
      */
     public static final String AUCTION_HISTORY = "拍卖历史";
     /**
+     * 当前拍卖
+     */
+    public static final String AUCTION_CURRENT = "当前拍卖";
+    /**
+     * 武器估价
+     */
+    public static final String WEAPON_VALUATION = "武器估价";
+    /**
      * 师父排名
      */
     public static final String MASTER_QUEUE = "师父排队";
@@ -203,6 +211,10 @@ public class BotCommands {
      * 拍卖记录
      */
     public static final String AUCTION_SYNC = "拍卖记录同步";
+    /**
+     * 当前拍卖同步
+     */
+    public static final String AUCTION_CURRENT_SYNC = "当前拍卖同步";
     /**
      * 计算Stock特征值
      */

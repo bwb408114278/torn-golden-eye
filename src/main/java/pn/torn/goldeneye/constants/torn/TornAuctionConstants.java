@@ -9,7 +9,7 @@ import java.util.*;
  * Torn拍卖行常量
  *
  * @author Bai
- * @version 1.6.5
+ * @version 1.9.9
  * @since 2026.01.20
  */
 @NoArgsConstructor(access = AccessLevel.NONE)
@@ -67,6 +67,7 @@ public class TornAuctionConstants {
     private static void buildItemAliasMap() {
         ITEM_ALAIS_MAP.put("Uzi", "9mm Uzi");
         ITEM_ALAIS_MAP.put("阿玛", "ArmaLite M-15A4");
+        ITEM_ALAIS_MAP.put("arma", "ArmaLite M-15A4");
         ITEM_ALAIS_MAP.put("MP9", "BT MP9");
         ITEM_ALAIS_MAP.put("中国湖", "China Lake");
         ITEM_ALAIS_MAP.put("钻石刀", "Diamond Bladed Knife");
@@ -265,6 +266,7 @@ public class TornAuctionConstants {
         ITEM_LIST.add("Dune Helmet");
         ITEM_LIST.add("Dune Pants");
         ITEM_LIST.add("Dune Vest");
+        ITEM_LIST.add("Egg Propelled Launcher");
         ITEM_LIST.add("Enfield SA-80");
         ITEM_LIST.add("EOD Apron");
         ITEM_LIST.add("EOD Boots");
@@ -312,6 +314,7 @@ public class TornAuctionConstants {
         ITEM_LIST.add("MP5 Navy");
         ITEM_LIST.add("Naval Cutlass");
         ITEM_LIST.add("Negev NG-5");
+        ITEM_LIST.add("Nightstick");
         ITEM_LIST.add("Ninja Claws");
         ITEM_LIST.add("Nock Gun");
         ITEM_LIST.add("P90");
@@ -321,6 +324,7 @@ public class TornAuctionConstants {
         ITEM_LIST.add("Qsz-92");
         ITEM_LIST.add("Raven MP25");
         ITEM_LIST.add("Rheinmetall MG 3");
+        ITEM_LIST.add("Riding Crop");
         ITEM_LIST.add("Riot Body");
         ITEM_LIST.add("Riot Boots");
         ITEM_LIST.add("Riot Gloves");
@@ -331,6 +335,7 @@ public class TornAuctionConstants {
         ITEM_LIST.add("Sai");
         ITEM_LIST.add("Samurai Sword");
         ITEM_LIST.add("Sawed-Off Shotgun");
+        ITEM_LIST.add("Scalpel");
         ITEM_LIST.add("Scimitar");
         ITEM_LIST.add("Sentinel Apron");
         ITEM_LIST.add("Sentinel Boots");
@@ -350,6 +355,7 @@ public class TornAuctionConstants {
         ITEM_LIST.add("Swiss Army Knife");
         ITEM_LIST.add("S&W Revolver");
         ITEM_LIST.add("Taurus");
+        ITEM_LIST.add("Taurus PT92");
         ITEM_LIST.add("Tavor TAR-21");
         ITEM_LIST.add("Thompson");
         ITEM_LIST.add("TMP");
@@ -361,6 +367,7 @@ public class TornAuctionConstants {
         ITEM_LIST.add("Vanguard Pants");
         ITEM_LIST.add("Vanguard Respirator");
         ITEM_LIST.add("Vektor CR-21");
+        ITEM_LIST.add("Wand of Destruction");
         ITEM_LIST.add("Wooden Nunchaku");
         ITEM_LIST.add("XM8 Rifle");
         ITEM_LIST.add("Yasukuni Sword");
