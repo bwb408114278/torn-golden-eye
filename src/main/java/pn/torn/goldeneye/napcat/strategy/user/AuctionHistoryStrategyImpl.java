@@ -61,7 +61,7 @@ public class AuctionHistoryStrategyImpl extends SmthMsgStrategy {
         }
 
         String title = "最近" + paramResolver.buildTitleSegment(query) + "的拍卖成交记录";
-        String footer = "共 " + records.size() + " 条成交记录 · 按成交时间倒序";
+        String footer = "最近 " + records.size() + " 条成交记录 · 按成交时间倒序";
         TableDocument document = tableAssembler.buildHistoryDocument(title, records, footer);
         return super.buildImageMsg(tableImageRenderer.render(document));
     }

@@ -94,10 +94,10 @@ public class WeaponValuationFormatter {
      *
      * @param p25 25% 分位
      * @param p75 75% 分位
-     * @return 形如 128,400,000–178,200,000 的区间
+     * @return 形如 128,400,000 – 178,200,000 的区间
      */
     public String formatRange(BigDecimal p25, BigDecimal p75) {
-        return formatPrice(p25) + RANGE_DASH + formatPrice(p75);
+        return formatPrice(p25) + " " + RANGE_DASH + " " + formatPrice(p75);
     }
 
     /**

@@ -6,6 +6,7 @@ import pn.torn.goldeneye.repository.model.torn.TornAuctionDO;
 import pn.torn.goldeneye.repository.model.torn.TornAuctionOngoingDO;
 import pn.torn.goldeneye.torn.model.torn.auction.valuation.WeaponValuationResult;
 import pn.torn.goldeneye.torn.service.auction.valuation.WeaponValuationFormatter;
+import pn.torn.goldeneye.utils.image.document.TableCellContent;
 import pn.torn.goldeneye.utils.image.document.TableCellStyleEnum;
 import pn.torn.goldeneye.utils.image.document.TableDocument;
 import pn.torn.goldeneye.utils.image.document.TableRow;
@@ -81,11 +82,24 @@ class AuctionTableDocumentAssemblerTest {
 
         TableDocument weaponDoc = assembler.buildOngoingDocument(
                 "当前拍卖", List.of(valuedWeapon, missingWeapon), Map.of(1L, val), now, now, "2026-11-18");
-        assertEquals(11, weaponDoc.rows().get(1).cells().size());
+        TableRow headerRow = weaponDoc.rows().get(1);
+        assertEquals(11, headerRow.cells().size());
+        assertEquals("参考价", headerRow.cells().get(6).text());
+        assertEquals("参考强度(TTK)", headerRow.cells().get(7).text());
         TableRow row1 = weaponDoc.rows().get(2);
         assertEquals("#105", row1.cells().get(0).text());
+        TableCellContent.StackedText nameContent = assertInstanceOf(
+                TableCellContent.StackedText.class, row1.cells().get(1).content());
+        assertEquals(TableCellContent.LineEmphasis.NOTE, nameContent.lines().get(1).emphasis());
+        TableCellContent.StackedText statsContent = assertInstanceOf(
+                TableCellContent.StackedText.class, row1.cells().get(2).content());
+        assertEquals("伤害 74", statsContent.lines().get(0).text());
+        assertEquals("命中 58", statsContent.lines().get(1).text());
+        assertEquals(TableCellContent.LineEmphasis.MAIN, statsContent.lines().get(0).emphasis());
+        assertEquals(TableCellContent.LineEmphasis.MAIN, statsContent.lines().get(1).emphasis());
         assertTrue(row1.cells().get(6).text().contains("⚠ 500,000,000"));
-        assertTrue(row1.cells().get(7).text().contains("P97.3"));
+        assertTrue(row1.cells().get(6).text().contains("400,000,000 – 600,000,000"));
+        assertEquals("38.13 回合", row1.cells().get(7).text());
         TableRow row2 = weaponDoc.rows().get(3);
         assertEquals("—", row2.cells().get(6).text());
         assertEquals("—", row2.cells().get(7).text());

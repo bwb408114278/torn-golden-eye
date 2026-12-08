@@ -114,6 +114,10 @@
     color: #111827;
 }
 
+.stacked-main + .stacked-main {
+    margin-top: 2px;
+}
+
 .stacked-emphasis {
     font-size: 16px;
     font-weight: 700;

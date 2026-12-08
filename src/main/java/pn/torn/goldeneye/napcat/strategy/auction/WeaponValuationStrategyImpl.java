@@ -240,14 +240,16 @@ public class WeaponValuationStrategyImpl extends SmthMsgStrategy {
         int bids = ongoing.getBids() == null ? 0 : ongoing.getBids();
         String statusText;
         if (TornAuctionOngoingDO.STATUS_ENDED.equals(ongoing.getStatus())) {
-            statusText = "已截标(宽限期保留)";
+            statusText = "已截标（宽限期保留）";
         } else {
             String pageText = ongoing.getPageNo() == null ? "?" : String.valueOf(ongoing.getPageNo());
-            statusText = "在拍中，第" + pageText + "页";
+            statusText = "拍卖中，第" + pageText + "页";
         }
         String endText = ongoing.getEndTime() == null ? "—" : DateTimeUtils.convertToString(ongoing.getEndTime());
-        return "在拍编号 #" + ongoing.getShortId() + " · " + statusText
-                + " · 当前出价 " + NumberUtils.addDelimiters(price) + "（" + bids + " 次）· 截标 " + endText;
+        return "在拍编号 #" + ongoing.getShortId() + "，状态：" + statusText + "\n"
+                + "当前出价 " + NumberUtils.formatCompactNumber(price)
+                + "（" + NumberUtils.addDelimiters(price) + "）竞拍次数（" + bids + " 次）\n"
+                + "截止日期 " + endText;
     }
 
     /**
@@ -260,7 +262,7 @@ public class WeaponValuationStrategyImpl extends SmthMsgStrategy {
     private List<QqMsgParam<?>> buildMixedReply(String valuationText, WeaponValuationInput input) {
         HistoryReference reference = queryHistoryReference(input);
         if (CollectionUtils.isEmpty(reference.records())) {
-            return List.of(new TextQqMsg(valuationText));
+            return List.of(new TextQqMsg(valuationText + "\n暂无可参考的成交历史"));
         }
         String footer = "本地历史库同类成交参考（前 " + reference.records().size() + " 条，按成交时间倒序）";
         TableDocument document = tableAssembler.buildHistoryDocument(reference.title(), reference.records(), footer);

@@ -125,8 +125,11 @@ class WeaponValuationStrategyImplTest {
 
         assertEquals(1, reply.size());
         TextQqMsg textMsg = assertInstanceOf(TextQqMsg.class, reply.getFirst());
-        assertTrue(textMsg.getData().text().contains("在拍编号 #105"));
-        assertTrue(textMsg.getData().text().contains("第3页"));
+        String text = textMsg.getData().text();
+        assertTrue(text.contains("在拍编号 #105，状态：拍卖中，第3页"));
+        assertTrue(text.contains("当前出价 200m（200,000,000）竞拍次数（9 次）"));
+        assertTrue(text.contains("截止日期 2026-12-09 12:00:00"));
+        assertTrue(text.endsWith("暂无可参考的成交历史"));
     }
 
     @Test

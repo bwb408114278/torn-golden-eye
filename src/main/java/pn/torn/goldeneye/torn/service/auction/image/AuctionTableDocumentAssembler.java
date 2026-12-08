@@ -89,7 +89,7 @@ public class AuctionTableDocumentAssembler {
                                               String baselineDate) {
         boolean hasWeapon = ongoingList.stream()
                 .anyMatch(item -> TornConstants.ITEM_TYPE_WEAPON.equals(item.getItemType()));
-        List<String> headers = buildOngoingHeaders(hasWeapon, baselineDate);
+        List<String> headers = buildOngoingHeaders(hasWeapon);
         int columnCount = headers.size();
 
         List<TableRow> rows = new ArrayList<>(ongoingList.size() + 3);
@@ -145,17 +145,13 @@ public class AuctionTableDocumentAssembler {
     /**
      * 构造当前在拍表头。
      *
-     * @param hasWeapon    结果中是否包含武器
-     * @param baselineDate 模型基线日期
+     * @param hasWeapon 结果中是否包含武器
      * @return 表头列表
      */
-    private static List<String> buildOngoingHeaders(boolean hasWeapon, String baselineDate) {
+    private static List<String> buildOngoingHeaders(boolean hasWeapon) {
         if (hasWeapon) {
-            String refHeader = StringUtils.hasText(baselineDate)
-                    ? "参考价\n(" + baselineDate + ")"
-                    : "参考价";
             return List.of("编号", "名称", "面板", "稀有度", "特效", "品质",
-                    refHeader, "强度(参考)\n分位·降幅 / TTK", "当前出价", "剩余时间", "页码");
+                    "参考价", "参考强度(TTK)", "当前出价", "剩余时间", "页码");
         }
         return List.of("编号", "名称", "护甲", "稀有度", "特效", "品质", "当前出价", "剩余时间", "页码");
     }
@@ -222,8 +218,8 @@ public class AuctionTableDocumentAssembler {
             return plainCell(formatDecimal(item.getItemArmor()), rowStyle, TableTextOverflowEnum.CLIP);
         }
         List<TableCellContent.Line> lines = List.of(
-                new TableCellContent.Line("伤 " + formatDecimal(item.getItemDamage()), TableCellContent.LineEmphasis.MAIN),
-                new TableCellContent.Line("命 " + formatDecimal(item.getItemAccuracy()), TableCellContent.LineEmphasis.SUB));
+                new TableCellContent.Line("伤害 " + formatDecimal(item.getItemDamage()), TableCellContent.LineEmphasis.MAIN),
+                new TableCellContent.Line("命中 " + formatDecimal(item.getItemAccuracy()), TableCellContent.LineEmphasis.MAIN));
         return new TableCell(new TableCellContent.StackedText(lines), rowStyle, 1, 1, TableTextOverflowEnum.CLIP);
     }
 
@@ -252,23 +248,17 @@ public class AuctionTableDocumentAssembler {
     }
 
     /**
-     * 构造强度单元格（主行面板分位 · TTK 降幅，副行标准口径 TTK 回合数）。
+     * 构造参考强度单元格（仅展示标准口径 TTK 回合数）。
      *
      * @param valuation 估值结果
      * @param rowStyle  行样式
-     * @return 强度单元格
+     * @return 参考强度单元格
      */
     private TableCell buildStrengthCell(WeaponValuationResult valuation, TableCellStyleEnum rowStyle) {
         if (valuation == null) {
             return plainCell(MISSING, rowStyle, TableTextOverflowEnum.CLIP);
         }
-        String mainText = valuationFormatter.formatPanelPct(valuation.panelPct())
-                + " · " + valuationFormatter.formatTtkReduction(valuation.ttkReductionPct());
-        String subText = valuationFormatter.formatTtk(valuation.ttk());
-        List<TableCellContent.Line> lines = List.of(
-                new TableCellContent.Line(mainText, TableCellContent.LineEmphasis.MAIN),
-                new TableCellContent.Line(subText, TableCellContent.LineEmphasis.SUB));
-        return new TableCell(new TableCellContent.StackedText(lines), rowStyle, 1, 1, TableTextOverflowEnum.CLIP);
+        return plainCell(valuationFormatter.formatTtk(valuation.ttk()), rowStyle, TableTextOverflowEnum.CLIP);
     }
 
     /**
