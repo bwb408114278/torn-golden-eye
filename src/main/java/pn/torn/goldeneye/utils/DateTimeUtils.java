@@ -133,7 +133,7 @@ public class DateTimeUtils {
      * 获取Torn的当前日期
      */
     public static LocalDate getTornLocalDate() {
-        LocalDateTime result = LocalDateTime.now();
+        LocalDateTime result = LocalDateTime.now(DEFAULT_ZONE);
         LocalTime tornDaySwitch = LocalTime.MIDNIGHT.plusHours(TORN_DAY_OFFSET_HOURS);
         boolean isTornOldDay = result.toLocalTime().isAfter(LocalTime.MIDNIGHT)
                 && result.toLocalTime().isBefore(tornDaySwitch);
@@ -151,7 +151,8 @@ public class DateTimeUtils {
      */
     public static boolean isIntervalAtLeast(long timestamp, LocalDateTime dateTime, long length, TimeUnit unit) {
         LocalDateTime targetDateTime = convertToDateTime(timestamp);
-        long diffNanos = Math.abs(ChronoUnit.NANOS.between(dateTime, targetDateTime));
+        long diffNanos = Math.abs(ChronoUnit.NANOS.between(
+                dateTime.atZone(DEFAULT_ZONE), targetDateTime.atZone(DEFAULT_ZONE)));
         return diffNanos > unit.toNanos(length);
     }
 }
