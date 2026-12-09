@@ -130,7 +130,7 @@ public class AuctionTableDocumentAssembler {
         cells.add(plainCell(NumberUtils.addDelimiters(auction.getPrice()), rowStyle, TableTextOverflowEnum.CLIP));
         cells.add(plainCell(DateTimeUtils.convertToString(auction.getFinishTime()), rowStyle, TableTextOverflowEnum.CLIP));
         cells.add(plainCell(formatDecimal(auction.getItemQuality()), rowStyle, TableTextOverflowEnum.CLIP));
-        cells.add(plainCell(safeText(auction.getItemRarity()), rowStyle, TableTextOverflowEnum.CLIP));
+        cells.add(rarityCell(auction.getItemRarity()));
         if (isWeapon) {
             cells.add(plainCell(formatDecimal(auction.getItemDamage()), rowStyle, TableTextOverflowEnum.CLIP));
             cells.add(plainCell(formatDecimal(auction.getItemAccuracy()), rowStyle, TableTextOverflowEnum.CLIP));
@@ -174,7 +174,7 @@ public class AuctionTableDocumentAssembler {
         cells.add(plainCell("#" + item.getShortId(), rowStyle, TableTextOverflowEnum.CLIP));
         cells.add(buildItemNameCell(item, rowStyle));
         cells.add(buildStatsCell(item, hasWeapon, rowStyle));
-        cells.add(plainCell(safeText(item.getItemRarity()), rowStyle, TableTextOverflowEnum.CLIP));
+        cells.add(rarityCell(item.getItemRarity()));
         cells.add(plainCell(formatBonuses(item.getBonus1Title(), item.getBonus1Value(),
                 item.getBonus2Title(), item.getBonus2Value()), rowStyle, TableTextOverflowEnum.WRAP));
         cells.add(plainCell(formatQuality(item.getItemQuality()), rowStyle, TableTextOverflowEnum.CLIP));
@@ -331,6 +331,33 @@ public class AuctionTableDocumentAssembler {
             return TableCellStyleEnum.AUCTION_YELLOW;
         }
         return TableCellStyleEnum.AUCTION_NONE;
+    }
+
+    /**
+     * 构造稀有度徽章单元格，仅用于稀有度列。
+     *
+     * @param rarity 稀有度
+     * @return 稀有度徽章单元格
+     */
+    private static TableCell rarityCell(String rarity) {
+        return TableCell.badgeText("", safeText(rarity), rarityTone(rarity), rarityStyle(rarity),
+                1, 1, TableTextOverflowEnum.CLIP);
+    }
+
+    /**
+     * 按稀有度映射徽章色调，具体颜色由拍卖主题按稀有度样式覆盖。
+     *
+     * @param rarity 稀有度
+     * @return 徽章色调
+     */
+    private static TableCellBadgeToneEnum rarityTone(String rarity) {
+        if ("Red".equalsIgnoreCase(rarity)) {
+            return TableCellBadgeToneEnum.DANGER;
+        }
+        if ("Orange".equalsIgnoreCase(rarity) || "Yellow".equalsIgnoreCase(rarity)) {
+            return TableCellBadgeToneEnum.WARNING;
+        }
+        return TableCellBadgeToneEnum.NEUTRAL;
     }
 
     /**

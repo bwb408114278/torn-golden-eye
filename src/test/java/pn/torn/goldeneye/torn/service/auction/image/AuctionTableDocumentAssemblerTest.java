@@ -6,6 +6,7 @@ import pn.torn.goldeneye.repository.model.torn.TornAuctionDO;
 import pn.torn.goldeneye.repository.model.torn.TornAuctionOngoingDO;
 import pn.torn.goldeneye.torn.model.torn.auction.valuation.WeaponValuationResult;
 import pn.torn.goldeneye.torn.service.auction.valuation.WeaponValuationFormatter;
+import pn.torn.goldeneye.utils.image.document.TableCellBadgeToneEnum;
 import pn.torn.goldeneye.utils.image.document.TableCellContent;
 import pn.torn.goldeneye.utils.image.document.TableCellStyleEnum;
 import pn.torn.goldeneye.utils.image.document.TableDocument;
@@ -50,6 +51,12 @@ class AuctionTableDocumentAssemblerTest {
         assertEquals(TableThemeEnum.AUCTION.getDocumentType(), weaponDoc.documentType());
         assertEquals(8, weaponDoc.rows().get(1).cells().size());
         assertEquals(TableCellStyleEnum.AUCTION_ORANGE, weaponDoc.rows().get(2).cells().getFirst().style());
+        TableCellContent.BadgeText weaponRarity = assertInstanceOf(
+                TableCellContent.BadgeText.class, weaponDoc.rows().get(2).cells().get(4).content());
+        assertEquals(TableCellStyleEnum.AUCTION_ORANGE, weaponDoc.rows().get(2).cells().get(4).style());
+        assertEquals("", weaponRarity.primaryText());
+        assertEquals("Orange", weaponRarity.badges().getFirst().text());
+        assertEquals(TableCellBadgeToneEnum.WARNING, weaponRarity.badges().getFirst().badgeTone());
 
         TornAuctionDO armor = new TornAuctionDO();
         armor.setItemName("Riot Helmet");
@@ -100,6 +107,10 @@ class AuctionTableDocumentAssemblerTest {
         assertTrue(row1.cells().get(6).text().contains("⚠ 500,000,000"));
         assertTrue(row1.cells().get(6).text().contains("400,000,000 – 600,000,000"));
         assertEquals("38.13 回合", row1.cells().get(7).text());
+        TableCellContent.BadgeText rarityBadge = assertInstanceOf(
+                TableCellContent.BadgeText.class, row1.cells().get(3).content());
+        assertEquals("Red", rarityBadge.badges().getFirst().text());
+        assertEquals(TableCellBadgeToneEnum.DANGER, rarityBadge.badges().getFirst().badgeTone());
         TableRow row2 = weaponDoc.rows().get(3);
         assertEquals("—", row2.cells().get(6).text());
         assertEquals("—", row2.cells().get(7).text());

@@ -1,102 +1,272 @@
 /* ==========================================================================
    拍卖行统一主题层：服务当前拍卖、拍卖历史与武器估价历史参考三类表格。
-   通用基础层见 table-base.css；稀有度底色对齐静态估价工具的柔和色阶。
+   通用基础层见 table-base.css；本层采用“雅致拍卖行”风格：
+   - 暖纸画布、酒红标题、香槟金细线，标题居中；
+   - 象牙暖色表头配细金线，数据体白/暖米斑马纹与细暖色横线；
+   - 稀有度收缩为居中小徽章，不铺整行底色、不做行首色条；
+   - 用表头列数区分 11/9/8/7 四种列布局，分别声明数字/文本/居中列的对齐。
    ========================================================================== */
 
+/* ---------- 画布与表格容器 ---------- */
 .table-image {
     width: 1600px;
     padding: 20px;
-    background: #eef1f6;
+    background: #f3eee5;
 }
 
 .table-image table {
     width: 100%;
-    background: #ffffff;
-    box-shadow: 0 2px 12px rgba(15, 23, 42, 0.12);
-    font-size: 16px;
+    background: #fffdf8;
+    font-size: 15px;
+    color: #3b302c;
+    border: 1px solid #e3d7c3;
+    box-shadow: 0 4px 16px rgba(74, 46, 30, 0.1);
 }
 
-.table-image table td {
+/* ---------- 数据单元格：暖白底、细暖色横线、默认左对齐 ---------- */
+.table-image table tr > td:not(.cell-title):not(.cell-header):not(.cell-footer) {
     min-width: 64px;
     max-width: 360px;
     border: 0;
-    border-bottom: 1px solid #e2e8f0;
-    padding: 10px 12px;
-    text-align: center;
+    border-bottom: 1px solid #efe5d4;
+    padding: 12px 15px;
+    text-align: left;
+    vertical-align: middle;
     font-variant-numeric: tabular-nums;
+    line-height: 1.5;
+    background: #fffdf8;
+    color: #3b302c;
 }
 
-.table-image table td:first-child {
-    border-left: 1px solid #e2e8f0;
+/* 斑马纹只作用于数据行，标题/表头/页脚横幅被 :not 排除 */
+.table-image table tbody > tr:nth-child(2n) > td:not(.cell-title):not(.cell-header):not(.cell-footer) {
+    background: #faf5ec;
 }
 
-.table-image table td:last-child {
-    border-right: 1px solid #e2e8f0;
+.table-image table tr > td:first-child:not(.cell-title):not(.cell-header):not(.cell-footer) {
+    border-left: 1px solid #eee2d0;
 }
 
+.table-image table tr > td:last-child:not(.cell-title):not(.cell-header):not(.cell-footer) {
+    border-right: 1px solid #eee2d0;
+}
+
+/* ---------- 标题横幅：酒红底、浅金白字、居中、底部香槟金线 ---------- */
 .table-image table td.cell-title {
     width: auto;
     max-width: none;
-    background: linear-gradient(135deg, #0f172a 0%, #1e3a5f 100%);
-    color: #ffffff;
-    border-top: 1px solid #1e3a5f;
-    border-bottom: 0;
-    font-size: 28px;
+    border: 0;
+    border-bottom: 3px solid #c9a86a;
+    padding: 22px 18px;
+    background: linear-gradient(180deg, #74202f 0%, #5c1724 100%);
+    color: #f8eeda;
+    font-size: 26px;
     font-weight: 700;
-    letter-spacing: 1px;
-    padding: 20px 16px;
+    letter-spacing: 3px;
+    line-height: 1.35;
     text-align: center;
 }
 
+/* ---------- 表头：暖象牙底、酒棕文字、细金线上下边界 ---------- */
 .table-image table td.cell-header {
     width: auto;
     max-width: none;
-    background: linear-gradient(180deg, #1e293b 0%, #0f172a 100%);
-    color: #e2e8f0;
-    border-bottom: 2px solid #334155;
-    font-size: 15px;
+    border: 0;
+    border-top: 1px solid #dcc9a7;
+    border-bottom: 1px solid #dcc9a7;
+    padding: 12px;
+    background: #f1e8d8;
+    color: #6b3a2a;
+    font-size: 13.5px;
     font-weight: 700;
-    padding: 12px 10px;
+    letter-spacing: 0.6px;
+    line-height: 1.4;
     text-align: center;
-    line-height: 1.35;
 }
 
-.table-image table td.cell-auction-yellow {
-    background: #fbf3d5;
-    color: #1f2937;
-    border-bottom-color: #ecdcb0;
-}
-
-.table-image table td.cell-auction-orange {
-    background: #fce7d6;
-    color: #1f2937;
-    border-bottom-color: #f0ccb0;
-}
-
-.table-image table td.cell-auction-red {
-    background: #fbe1e1;
-    color: #1f2937;
-    border-bottom-color: #efc0c0;
-}
-
-.table-image table td.cell-auction-none {
-    background: #f8fafc;
-    color: #374151;
-    border-bottom-color: #e2e8f0;
-}
-
+/* ---------- 页脚 ---------- */
 .table-image table td.cell-footer {
     width: auto;
     max-width: none;
-    background: #f1f5f9;
-    color: #475569;
-    border-top: 2px solid #cbd5e1;
-    border-bottom: 0;
-    font-size: 14px;
-    padding: 12px 14px;
+    border: 0;
+    border-top: 1px solid #e7dac5;
+    padding: 12px 16px;
+    background: #faf4e9;
+    color: #7c6655;
+    font-size: 13px;
+    letter-spacing: 0.2px;
     text-align: center;
 }
 
+/* ---------- 稀有度徽章：小尺寸、3px 圆角、currentColor 细边、极浅底 ---------- */
+.table-image table td .cell-badge {
+    border-radius: 3px;
+    border: 1px solid currentColor;
+    background: transparent;
+    padding: 1px 8px;
+    font-size: 12.5px;
+    font-weight: 600;
+    line-height: 1.6;
+    letter-spacing: 0.2px;
+}
+
+/* 稀有度格只保留徽章，隐藏空名称占位并去掉残留间距 */
+.table-image table td .cell-section-name:empty {
+    display: none;
+}
+
+.table-image table td .cell-section-head:has(> .cell-section-name:empty) {
+    gap: 0;
+}
+
+/* 徽章颜色由所在单元格的稀有度样式决定，红/橙/黄/未知互相可区分 */
+.table-image table td.cell-auction-yellow .cell-badge {
+    color: #9a7614;
+    background: rgba(154, 118, 20, 0.1);
+}
+
+.table-image table td.cell-auction-orange .cell-badge {
+    color: #b4581c;
+    background: rgba(180, 88, 28, 0.1);
+}
+
+.table-image table td.cell-auction-red .cell-badge {
+    color: #9d2b2b;
+    background: rgba(157, 43, 43, 0.1);
+}
+
+.table-image table td.cell-auction-none .cell-badge {
+    color: #8b8175;
+    background: transparent;
+}
+
+/* ==========================================================================
+   四种列布局：用表头行（tbody 第 2 行）中 cell-header 的列数与 last-child
+   共同定位，避免 11 列误命 9 列、8 列误命 7 列。
+   定位端点均为 tr 内的 td 序号，标题/页脚横幅只有第 1 个 td，不会被误伤。
+   ========================================================================== */
+
+/* --------------------------------------------------------------------------
+   布局一：当前在拍 · 武器（11 列）
+   1 编号 | 2 名称 | 3 面板 | 4 稀有度 | 5 特效 | 6 品质
+   7 参考价 | 8 参考强度(TTK) | 9 当前出价 | 10 剩余时间 | 11 页码
+   -------------------------------------------------------------------------- */
+.table-image:has(> table > tbody > tr:nth-child(2) > td.cell-header:nth-child(11):last-child) table tr > td:nth-child(3),
+.table-image:has(> table > tbody > tr:nth-child(2) > td.cell-header:nth-child(11):last-child) table tr > td:nth-child(6),
+.table-image:has(> table > tbody > tr:nth-child(2) > td.cell-header:nth-child(11):last-child) table tr > td:nth-child(7),
+.table-image:has(> table > tbody > tr:nth-child(2) > td.cell-header:nth-child(11):last-child) table tr > td:nth-child(8),
+.table-image:has(> table > tbody > tr:nth-child(2) > td.cell-header:nth-child(11):last-child) table tr > td:nth-child(9) {
+    text-align: right;
+}
+
+.table-image:has(> table > tbody > tr:nth-child(2) > td.cell-header:nth-child(11):last-child) table tr > td:nth-child(1),
+.table-image:has(> table > tbody > tr:nth-child(2) > td.cell-header:nth-child(11):last-child) table tr > td:nth-child(4),
+.table-image:has(> table > tbody > tr:nth-child(2) > td.cell-header:nth-child(11):last-child) table tr > td:nth-child(10),
+.table-image:has(> table > tbody > tr:nth-child(2) > td.cell-header:nth-child(11):last-child) table tr > td:nth-child(11) {
+    text-align: center;
+}
+
+.table-image:has(> table > tbody > tr:nth-child(2) > td.cell-header:nth-child(11):last-child) table tr > td.cell-header:nth-child(2),
+.table-image:has(> table > tbody > tr:nth-child(2) > td.cell-header:nth-child(11):last-child) table tr > td.cell-header:nth-child(5) {
+    text-align: left;
+}
+
+/* 名称列以酒红强调，正文保持深棕灰 */
+.table-image:has(> table > tbody > tr:nth-child(2) > td.cell-header:nth-child(11):last-child) table tr > td:nth-child(2):not(.cell-title):not(.cell-header):not(.cell-footer) {
+    color: #5c1724;
+    font-weight: 600;
+}
+
+/* --------------------------------------------------------------------------
+   布局二：当前在拍 · 护甲（9 列）
+   1 编号 | 2 名称 | 3 护甲 | 4 稀有度 | 5 特效 | 6 品质
+   7 当前出价 | 8 剩余时间 | 9 页码
+   -------------------------------------------------------------------------- */
+.table-image:has(> table > tbody > tr:nth-child(2) > td.cell-header:nth-child(9):last-child) table tr > td:nth-child(3),
+.table-image:has(> table > tbody > tr:nth-child(2) > td.cell-header:nth-child(9):last-child) table tr > td:nth-child(6),
+.table-image:has(> table > tbody > tr:nth-child(2) > td.cell-header:nth-child(9):last-child) table tr > td:nth-child(7) {
+    text-align: right;
+}
+
+.table-image:has(> table > tbody > tr:nth-child(2) > td.cell-header:nth-child(9):last-child) table tr > td:nth-child(1),
+.table-image:has(> table > tbody > tr:nth-child(2) > td.cell-header:nth-child(9):last-child) table tr > td:nth-child(4),
+.table-image:has(> table > tbody > tr:nth-child(2) > td.cell-header:nth-child(9):last-child) table tr > td:nth-child(8),
+.table-image:has(> table > tbody > tr:nth-child(2) > td.cell-header:nth-child(9):last-child) table tr > td:nth-child(9) {
+    text-align: center;
+}
+
+.table-image:has(> table > tbody > tr:nth-child(2) > td.cell-header:nth-child(9):last-child) table tr > td.cell-header:nth-child(2),
+.table-image:has(> table > tbody > tr:nth-child(2) > td.cell-header:nth-child(9):last-child) table tr > td.cell-header:nth-child(5) {
+    text-align: left;
+}
+
+.table-image:has(> table > tbody > tr:nth-child(2) > td.cell-header:nth-child(9):last-child) table tr > td:nth-child(2):not(.cell-title):not(.cell-header):not(.cell-footer) {
+    color: #5c1724;
+    font-weight: 600;
+}
+
+/* --------------------------------------------------------------------------
+   布局三：拍卖历史 / 武器估价成交参考 · 武器（8 列）
+   1 名称 | 2 成交价格 | 3 成交时间 | 4 品质 | 5 稀有度 | 6 伤害 | 7 命中 | 8 特效
+   -------------------------------------------------------------------------- */
+.table-image:has(> table > tbody > tr:nth-child(2) > td.cell-header:nth-child(8):last-child) table tr > td:nth-child(2),
+.table-image:has(> table > tbody > tr:nth-child(2) > td.cell-header:nth-child(8):last-child) table tr > td:nth-child(4),
+.table-image:has(> table > tbody > tr:nth-child(2) > td.cell-header:nth-child(8):last-child) table tr > td:nth-child(6),
+.table-image:has(> table > tbody > tr:nth-child(2) > td.cell-header:nth-child(8):last-child) table tr > td:nth-child(7) {
+    text-align: right;
+}
+
+.table-image:has(> table > tbody > tr:nth-child(2) > td.cell-header:nth-child(8):last-child) table tr > td:nth-child(3),
+.table-image:has(> table > tbody > tr:nth-child(2) > td.cell-header:nth-child(8):last-child) table tr > td:nth-child(5) {
+    text-align: center;
+}
+
+.table-image:has(> table > tbody > tr:nth-child(2) > td.cell-header:nth-child(8):last-child) table tr > td.cell-header:nth-child(1),
+.table-image:has(> table > tbody > tr:nth-child(2) > td.cell-header:nth-child(8):last-child) table tr > td.cell-header:nth-child(8) {
+    text-align: left;
+}
+
+/* --------------------------------------------------------------------------
+   布局四：拍卖历史 · 护甲（7 列）
+   1 名称 | 2 成交价格 | 3 成交时间 | 4 品质 | 5 稀有度 | 6 护甲 | 7 特效
+   -------------------------------------------------------------------------- */
+.table-image:has(> table > tbody > tr:nth-child(2) > td.cell-header:nth-child(7):last-child) table tr > td:nth-child(2),
+.table-image:has(> table > tbody > tr:nth-child(2) > td.cell-header:nth-child(7):last-child) table tr > td:nth-child(4),
+.table-image:has(> table > tbody > tr:nth-child(2) > td.cell-header:nth-child(7):last-child) table tr > td:nth-child(6) {
+    text-align: right;
+}
+
+.table-image:has(> table > tbody > tr:nth-child(2) > td.cell-header:nth-child(7):last-child) table tr > td:nth-child(3),
+.table-image:has(> table > tbody > tr:nth-child(2) > td.cell-header:nth-child(7):last-child) table tr > td:nth-child(5) {
+    text-align: center;
+}
+
+.table-image:has(> table > tbody > tr:nth-child(2) > td.cell-header:nth-child(7):last-child) table tr > td.cell-header:nth-child(1),
+.table-image:has(> table > tbody > tr:nth-child(2) > td.cell-header:nth-child(7):last-child) table tr > td.cell-header:nth-child(7) {
+    text-align: left;
+}
+
+/* 历史布局的名称列与成交价格列同样以酒红强调 */
+.table-image:has(> table > tbody > tr:nth-child(2) > td.cell-header:nth-child(8):last-child) table tr > td:nth-child(1):not(.cell-title):not(.cell-header):not(.cell-footer),
+.table-image:has(> table > tbody > tr:nth-child(2) > td.cell-header:nth-child(8):last-child) table tr > td:nth-child(2):not(.cell-title):not(.cell-header):not(.cell-footer),
+.table-image:has(> table > tbody > tr:nth-child(2) > td.cell-header:nth-child(7):last-child) table tr > td:nth-child(1):not(.cell-title):not(.cell-header):not(.cell-footer),
+.table-image:has(> table > tbody > tr:nth-child(2) > td.cell-header:nth-child(7):last-child) table tr > td:nth-child(2):not(.cell-title):not(.cell-header):not(.cell-footer) {
+    color: #5c1724;
+    font-weight: 600;
+}
+
+/* --------------------------------------------------------------------------
+   布局三 / 布局四共用：成交价格列（第 2 列）固定 160px
+   同时作用于表头与数据格；标题/页脚为单个 td，不受影响
+   -------------------------------------------------------------------------- */
+.table-image:has(> table > tbody > tr:nth-child(2) > td.cell-header:nth-child(8):last-child) table tr > td:nth-child(2),
+.table-image:has(> table > tbody > tr:nth-child(2) > td.cell-header:nth-child(7):last-child) table tr > td:nth-child(2) {
+    width: 160px;
+    min-width: 160px;
+    max-width: 160px;
+}
+
+/* ---------- 堆叠内容：保持 main/sub/note/emphasis 语义，仅调整字阶与颜色 ---------- */
 .cell-stacked {
     display: block;
 }
@@ -111,7 +281,7 @@
 .stacked-main {
     font-size: 15px;
     font-weight: 700;
-    color: #111827;
+    color: #5c1724;
 }
 
 .stacked-main + .stacked-main {
@@ -119,19 +289,19 @@
 }
 
 .stacked-emphasis {
-    font-size: 16px;
+    font-size: 15px;
     font-weight: 700;
-    color: #b45309;
+    color: #a8402f;
 }
 
 .stacked-sub {
     font-size: 12.5px;
-    color: #4b5563;
+    color: #7c6b5f;
     margin-top: 2px;
 }
 
 .stacked-note {
     font-size: 12px;
-    color: #64748b;
+    color: #92816f;
     margin-top: 2px;
 }
