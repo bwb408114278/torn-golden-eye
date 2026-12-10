@@ -19,7 +19,7 @@ import static org.mockito.Mockito.mock;
  * 拍卖历史物品条件构建测试。
  *
  * @author Bai
- * @version 1.9.9
+ * @version 1.9.10
  * @since 2026.09.17
  */
 @DisplayName("拍卖历史物品条件构建测试")
@@ -51,10 +51,14 @@ class AuctionHistoryStrategyImplTest {
     }
 
     @Test
-    @DisplayName("单部位别名仍按物品全名精确匹配")
+    @DisplayName("单部位别名仍按物品全名精确匹配，且 M4 别名不与 M4A1 前缀匹配冲突")
     void buildItemCondition_partAlias_returnsSingleFullName() {
         assertEquals(List.of("Riot Body"), strategy.buildItemCondition("R甲"));
         assertEquals(List.of("EOD Helmet"), strategy.buildItemCondition("EOD头"));
+        assertEquals(List.of("Enfield SA-80"), strategy.buildItemCondition("sa"));
+        assertEquals(List.of("Enfield SA-80"), strategy.buildItemCondition("sa80"));
+        assertEquals(List.of("Benelli M4 Super"), strategy.buildItemCondition("m4"));
+        assertEquals(List.of("M4A1 Colt Carbine"), strategy.buildItemCondition("m4a1"));
     }
 
     @Test

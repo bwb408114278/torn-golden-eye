@@ -6,6 +6,7 @@ import org.springframework.util.CollectionUtils;
 import org.springframework.util.StringUtils;
 import pn.torn.goldeneye.base.exception.BizException;
 import pn.torn.goldeneye.constants.bot.BotCommands;
+import pn.torn.goldeneye.constants.torn.TornAuctionConstants;
 import pn.torn.goldeneye.constants.torn.TornConstants;
 import pn.torn.goldeneye.napcat.receive.msg.QqRecMsgSender;
 import pn.torn.goldeneye.napcat.send.msg.param.ImageQqMsg;
@@ -42,7 +43,7 @@ import java.util.*;
  * 输出采用图文混发：文本展示模型参考价与强度，图片附带本地历史库同类成交前10条参考。</p>
  *
  * @author Bai
- * @version 1.9.9
+ * @version 1.9.10
  * @since 2026.12.08
  */
 @Component
@@ -306,12 +307,16 @@ public class WeaponValuationStrategyImpl extends SmthMsgStrategy {
      * @return 引导文案
      */
     private static String buildFormatIntroMsg() {
+        String weaponAliases = String.join(", ", TornAuctionConstants.WEAPON_ALIAS_MAP.keySet());
+        String bonusAliases = String.join(", ", TornAuctionConstants.BONUS_ALAIS_MAP.keySet());
         return "武器估价格式:\n"
                 + "1) 手工输入: g#" + BotCommands.WEAPON_VALUATION + "#武器#伤害#命中#特效1:值[#特效2:值]\n"
                 + "   例: g#" + BotCommands.WEAPON_VALUATION + "#arma#70#65#spec:15#ass:70\n"
                 + "   例: g#" + BotCommands.WEAPON_VALUATION + "#阿玛#75.2#58.1#回E:16\n"
                 + "2) 在拍编号直查: g#" + BotCommands.WEAPON_VALUATION + "#编号\n"
-                + "   例: g#" + BotCommands.WEAPON_VALUATION + "#105 (编号见 g#" + BotCommands.AUCTION_CURRENT + ")";
+                + "   例: g#" + BotCommands.WEAPON_VALUATION + "#105 (编号见 g#" + BotCommands.AUCTION_CURRENT + ")\n\n"
+                + "支持的武器别名如下(全名支持左起字母模糊匹配):\n" + weaponAliases + "\n"
+                + "支持的特效别名如下(全名支持左起字母模糊匹配):\n" + bonusAliases;
     }
 
     /**

@@ -9,7 +9,7 @@ import java.util.*;
  * Torn拍卖行常量
  *
  * @author Bai
- * @version 1.9.9
+ * @version 1.9.10
  * @since 2026.01.20
  */
 @NoArgsConstructor(access = AccessLevel.NONE)
@@ -21,6 +21,7 @@ public class TornAuctionConstants {
     public static final String BONUS_PUNCTURE = "Puncture";
     public static final String BONUS_PENETRATE = "Penetrate";
     public static final Map<String, String> BONUS_ALAIS_MAP = new LinkedHashMap<>();
+    public static final Map<String, String> WEAPON_ALIAS_MAP = new LinkedHashMap<>();
     public static final Map<String, String> ITEM_ALAIS_MAP = new LinkedHashMap<>();
     public static final Map<String, String> RARITYT_ALAIS_MAP = new HashMap<>();
     public static final Map<String, String> CATEGORY_ALAIS_MAP = new HashMap<>();
@@ -29,6 +30,7 @@ public class TornAuctionConstants {
 
     static {
         buildBonusAliasMap();
+        buildWeaponAliasMap();
         buildItemAliasMap();
         buildRarityAliasMap();
         buildCategoryAliasMap();
@@ -62,25 +64,34 @@ public class TornAuctionConstants {
     }
 
     /**
-     * 构建物品别名Map
+     * 构建武器别名Map（供武器估价、当前拍卖与拍卖历史共同复用）
+     */
+    private static void buildWeaponAliasMap() {
+        WEAPON_ALIAS_MAP.put("Uzi", "9mm Uzi");
+        WEAPON_ALIAS_MAP.put("阿玛", "ArmaLite M-15A4");
+        WEAPON_ALIAS_MAP.put("arma", "ArmaLite M-15A4");
+        WEAPON_ALIAS_MAP.put("MP9", "BT MP9");
+        WEAPON_ALIAS_MAP.put("中国湖", "China Lake");
+        WEAPON_ALIAS_MAP.put("钻石刀", "Diamond Bladed Knife");
+        WEAPON_ALIAS_MAP.put("DBK", "Diamond Bladed Knife");
+        WEAPON_ALIAS_MAP.put("SA", "Enfield SA-80");
+        WEAPON_ALIAS_MAP.put("SA80", "Enfield SA-80");
+        WEAPON_ALIAS_MAP.put("M4", "Benelli M4 Super");
+        WEAPON_ALIAS_MAP.put("气锤", "Jackhammer");
+        WEAPON_ALIAS_MAP.put("RPG", "RPG Launcher");
+        WEAPON_ALIAS_MAP.put("火箭炮", "RPG Launcher");
+        WEAPON_ALIAS_MAP.put("TAR", "Tavor TAR-21");
+        WEAPON_ALIAS_MAP.put("海军刀", "Naval Cutlass");
+        WEAPON_ALIAS_MAP.put("双节棍", "Metal Nunchaku");
+        WEAPON_ALIAS_MAP.put("双截棍", "Metal Nunchaku");
+        WEAPON_ALIAS_MAP.put("KDC", "Kodachi");
+    }
+
+    /**
+     * 构建物品别名Map（自动合并武器别名与护甲别名）
      */
     private static void buildItemAliasMap() {
-        ITEM_ALAIS_MAP.put("Uzi", "9mm Uzi");
-        ITEM_ALAIS_MAP.put("阿玛", "ArmaLite M-15A4");
-        ITEM_ALAIS_MAP.put("arma", "ArmaLite M-15A4");
-        ITEM_ALAIS_MAP.put("MP9", "BT MP9");
-        ITEM_ALAIS_MAP.put("中国湖", "China Lake");
-        ITEM_ALAIS_MAP.put("钻石刀", "Diamond Bladed Knife");
-        ITEM_ALAIS_MAP.put("DBK", "Diamond Bladed Knife");
-        ITEM_ALAIS_MAP.put("SA", "Enfield SA-80");
-        ITEM_ALAIS_MAP.put("气锤", "Jackhammer");
-        ITEM_ALAIS_MAP.put("RPG", "RPG Launcher");
-        ITEM_ALAIS_MAP.put("火箭炮", "RPG Launcher");
-        ITEM_ALAIS_MAP.put("TAR", "Tavor TAR-21");
-        ITEM_ALAIS_MAP.put("海军刀", "Naval Cutlass");
-        ITEM_ALAIS_MAP.put("双节棍", "Metal Nunchaku");
-        ITEM_ALAIS_MAP.put("双截棍", "Metal Nunchaku");
-        ITEM_ALAIS_MAP.put("KDC", "Kodachi");
+        ITEM_ALAIS_MAP.putAll(WEAPON_ALIAS_MAP);
         ITEM_ALAIS_MAP.put("R套", "Riot");
         ITEM_ALAIS_MAP.put("R头", "Riot Helmet");
         ITEM_ALAIS_MAP.put("R甲", "Riot Body");

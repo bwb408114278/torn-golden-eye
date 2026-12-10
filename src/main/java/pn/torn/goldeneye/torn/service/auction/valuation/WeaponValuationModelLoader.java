@@ -22,7 +22,7 @@ import java.util.regex.Pattern;
  * 武器估值模型加载器
  *
  * @author Bai
- * @version 1.9.9
+ * @version 1.9.10
  * @since 2026.12.08
  */
 @Slf4j
@@ -94,9 +94,9 @@ public class WeaponValuationModelLoader {
      * @throws IOException 资源读取或 JSON 解析失败
      */
     private WeaponValuationModel loadRequired(ClassLoader classLoader) throws IOException {
-        ManifestDto manifest = readJson(classLoader, MANIFEST_PATH, ManifestDto.class, "manifest-missing");
+        ManifestDTO manifest = readJson(classLoader, MANIFEST_PATH, ManifestDTO.class, "manifest-missing");
         String fileName = validateManifest(manifest);
-        ModelFileDto dto = readJson(classLoader, MODEL_DIR + fileName, ModelFileDto.class, "model-missing");
+        ModelFileDTO dto = readJson(classLoader, MODEL_DIR + fileName, ModelFileDTO.class, "model-missing");
         return build(dto);
     }
 
@@ -128,7 +128,7 @@ public class WeaponValuationModelLoader {
      * @param manifest manifest 反序列化结果
      * @return 模型文件名
      */
-    private String validateManifest(ManifestDto manifest) {
+    private String validateManifest(ManifestDTO manifest) {
         if (manifest == null || manifest.version() == null || manifest.file() == null) {
             throw invalid();
         }
@@ -147,7 +147,7 @@ public class WeaponValuationModelLoader {
      * @param dto 模型 JSON 反序列化结果
      * @return 不可变模型
      */
-    private WeaponValuationModel build(ModelFileDto dto) {
+    private WeaponValuationModel build(ModelFileDTO dto) {
         if (dto == null || dto.version() == null) {
             throw invalid();
         }
@@ -171,17 +171,17 @@ public class WeaponValuationModelLoader {
      * @param dto 系数反序列化结果
      * @return 全局回归系数
      */
-    private WeaponValuationModel.Coef buildCoef(CoefDto dto) {
+    private WeaponValuationModel.Coef buildCoef(CoefDTO dto) {
         if (dto == null) {
             throw invalid();
         }
         requireFinite(dto.b0(), dto.time(), dto.gu(), dto.pctl(), dto.pctl50(), dto.pctl80(), dto.pctl95(),
                 dto.orap(), dto.redp(), dto.dualp(), dto.dualO(), dto.dualR(),
                 dto.v1p50(), dto.v1p80(), dto.v1p95(), dto.v2p50(), dto.v2p80(), dto.v2p95());
-        requireOptionalFinite(dto.redlift(), dto.duallift(), dto.dualp60(), dto.dualp80(), dto.dualp90(),
-                dto.dout(), dto.doutp2(), dto.wpair());
+        requireOptionalFinite(dto.pdiff(), dto.redlift(), dto.duallift(), dto.dualp60(), dto.dualp80(),
+                dto.dualp90(), dto.dout(), dto.doutp2(), dto.wpair());
         return new WeaponValuationModel.Coef(dto.b0(), dto.time(), dto.gu(), copyPairs(dto.gh(), false),
-                dto.pctl(), dto.pctl50(), dto.pctl80(), dto.pctl95(), dto.orap(), dto.redp(),
+                dto.pctl(), dto.pctl50(), dto.pctl80(), dto.pctl95(), optional(dto.pdiff()), dto.orap(), dto.redp(),
                 optional(dto.redlift()), optional(dto.duallift()), dto.dualp(), optional(dto.dualp60()),
                 optional(dto.dualp80()), optional(dto.dualp90()), dto.dualO(), dto.dualR(), optional(dto.dout()),
                 optional(dto.doutp2()), optional(dto.wpair()), dto.v1p50(), dto.v1p80(), dto.v1p95(), dto.v2p50(),
@@ -194,7 +194,7 @@ public class WeaponValuationModelLoader {
      * @param dto 残差反序列化结果
      * @return 残差分位
      */
-    private WeaponValuationModel.ResidQuantiles buildResid(ResidDto dto) {
+    private WeaponValuationModel.ResidQuantiles buildResid(ResidDTO dto) {
         if (dto == null) {
             throw invalid();
         }
@@ -208,12 +208,12 @@ public class WeaponValuationModelLoader {
      * @param raw 残差分组反序列化结果
      * @return 残差分组表
      */
-    private Map<String, WeaponValuationModel.ResidQuantiles> buildResidSeg(Map<String, ResidDto> raw) {
+    private Map<String, WeaponValuationModel.ResidQuantiles> buildResidSeg(Map<String, ResidDTO> raw) {
         if (raw == null) {
             throw invalid();
         }
         Map<String, WeaponValuationModel.ResidQuantiles> result = HashMap.newHashMap(raw.size());
-        for (Map.Entry<String, ResidDto> entry : raw.entrySet()) {
+        for (Map.Entry<String, ResidDTO> entry : raw.entrySet()) {
             result.put(entry.getKey(), buildResid(entry.getValue()));
         }
         return Map.copyOf(result);
@@ -261,7 +261,7 @@ public class WeaponValuationModelLoader {
      * @param dto TTK 参数反序列化结果
      * @return TTK 参数
      */
-    private WeaponValuationModel.TtkParams buildTtk(TtkDto dto) {
+    private WeaponValuationModel.TtkParams buildTtk(TtkDTO dto) {
         if (dto == null) {
             throw invalid();
         }
@@ -269,7 +269,27 @@ public class WeaponValuationModelLoader {
         requireOptionalFinite(dto.e12(), dto.eo(), dto.er());
         return new WeaponValuationModel.TtkParams(dto.b0(), dto.dmg(), dto.acc(), dto.dmg2(), dto.acc2(),
                 dto.dac(), optional(dto.e12()), optional(dto.eo()), optional(dto.er()),
-                buildFiniteMap(dto.p12()), buildFiniteMap(dto.model()), buildEffTable(dto.eff()));
+                buildFiniteMap(dto.p12()), buildFiniteMap(dto.model()), buildEffTable(dto.eff()),
+                buildOptionalPairMap(dto.specM()));
+    }
+
+    /**
+     * 校验并构建可选的二元数值对表，缺失时返回空表
+     *
+     * @param raw 反序列化结果
+     * @return 不可变二元数值对表
+     */
+    private Map<String, DoublePair> buildOptionalPairMap(Map<String, double[]> raw) {
+        if (raw == null) {
+            return Map.of();
+        }
+        Map<String, DoublePair> result = HashMap.newHashMap(raw.size());
+        for (Map.Entry<String, double[]> entry : raw.entrySet()) {
+            double[] pair = entry.getValue();
+            requirePair(pair);
+            result.put(entry.getKey(), new DoublePair(pair[0], pair[1]));
+        }
+        return Map.copyOf(result);
     }
 
     /**
@@ -319,12 +339,12 @@ public class WeaponValuationModelLoader {
      * @param raw 型号反序列化结果
      * @return 型号表
      */
-    private Map<String, WeaponValuationModel.ModelEntry> buildModels(List<ModelDto> raw) {
+    private Map<String, WeaponValuationModel.ModelEntry> buildModels(List<ModelDTO> raw) {
         if (raw == null || raw.isEmpty()) {
             throw invalid();
         }
         Map<String, WeaponValuationModel.ModelEntry> result = HashMap.newHashMap(raw.size());
-        for (ModelDto dto : raw) {
+        for (ModelDTO dto : raw) {
             WeaponValuationModel.ModelEntry entry = buildModel(dto);
             result.put(entry.name(), entry);
         }
@@ -337,7 +357,7 @@ public class WeaponValuationModelLoader {
      * @param dto 型号反序列化结果
      * @return 单型号模型
      */
-    private WeaponValuationModel.ModelEntry buildModel(ModelDto dto) {
+    private WeaponValuationModel.ModelEntry buildModel(ModelDTO dto) {
         if (dto == null) {
             throw invalid();
         }
@@ -358,13 +378,13 @@ public class WeaponValuationModelLoader {
      * @param ttkEff TTK 特效修正表
      * @return 特效表
      */
-    private Map<String, WeaponValuationModel.EffectEntry> buildEffects(List<EffectDto> raw,
+    private Map<String, WeaponValuationModel.EffectEntry> buildEffects(List<EffectDTO> raw,
                                                                        Map<String, TtkEffectCoef> ttkEff) {
         if (raw == null || raw.isEmpty()) {
             throw invalid();
         }
         Map<String, WeaponValuationModel.EffectEntry> result = HashMap.newHashMap(raw.size());
-        for (EffectDto dto : raw) {
+        for (EffectDTO dto : raw) {
             WeaponValuationModel.EffectEntry entry = buildEffect(dto);
             if (!ttkEff.containsKey(entry.name())) {
                 throw invalid();
@@ -380,7 +400,7 @@ public class WeaponValuationModelLoader {
      * @param dto 特效反序列化结果
      * @return 单特效模型
      */
-    private WeaponValuationModel.EffectEntry buildEffect(EffectDto dto) {
+    private WeaponValuationModel.EffectEntry buildEffect(EffectDTO dto) {
         if (dto == null) {
             throw invalid();
         }
@@ -389,10 +409,16 @@ public class WeaponValuationModelLoader {
             throw invalid();
         }
         requireFinite(dto.b1(), dto.s1());
-        requireOptionalFinite(dto.b2(), dto.s2());
+        requireOptionalFinite(dto.b2(), dto.s2(), dto.sz(), dto.sz2(), dto.fa());
+        DoublePair vr = null;
+        if (dto.vr() != null) {
+            requirePair(dto.vr());
+            vr = new DoublePair(dto.vr()[0], dto.vr()[1]);
+        }
         return new WeaponValuationModel.EffectEntry(dto.name(), dto.cls(), buildTiers(dto.tiers()),
                 dto.b1(), dto.s1(), dto.b2(), dto.s2(), copyPairs(dto.p1(), true),
-                dto.p2() == null ? List.of() : copyPairs(dto.p2(), true));
+                dto.p2() == null ? List.of() : copyPairs(dto.p2(), true),
+                optional(dto.sz()), optional(dto.sz2()), vr, optional(dto.fa()));
     }
 
     /**
@@ -550,7 +576,9 @@ public class WeaponValuationModelLoader {
      * @param file    模型文件名
      */
     @JsonIgnoreProperties(ignoreUnknown = true)
-    private record ManifestDto(Integer version, String file) {
+    private record ManifestDTO(
+            Integer version,
+            String file) {
     }
 
     /**
@@ -571,11 +599,20 @@ public class WeaponValuationModelLoader {
      * @param effects      特效表
      */
     @JsonIgnoreProperties(ignoreUnknown = true)
-    private record ModelFileDto(Integer version, String baselineDate, String sourceHash, Double weeks,
-                                CoefDto coef, ResidDto resid, Map<String, ResidDto> residSeg,
-                                Map<String, Double> duals, List<String> weak, TtkDto ttk,
-                                Map<String, List<double[]>> effpct, List<ModelDto> models,
-                                List<EffectDto> effects) {
+    private record ModelFileDTO(
+            Integer version,
+            String baselineDate,
+            String sourceHash,
+            Double weeks,
+            CoefDTO coef,
+            ResidDTO resid,
+            Map<String, ResidDTO> residSeg,
+            Map<String, Double> duals,
+            List<String> weak,
+            TtkDTO ttk,
+            Map<String, List<double[]>> effpct,
+            List<ModelDTO> models,
+            List<EffectDTO> effects) {
     }
 
     /**
@@ -589,6 +626,7 @@ public class WeaponValuationModelLoader {
      * @param pctl50   面板分位 0.5 铰链项系数
      * @param pctl80   面板分位 0.8 铰链项系数
      * @param pctl95   面板分位 0.95 铰链项系数
+     * @param pdiff    面板分位差全局系数
      * @param orap     Orange 档位台阶
      * @param redp     Red 档位台阶
      * @param redlift  Red 档位抬升项
@@ -610,12 +648,35 @@ public class WeaponValuationModelLoader {
      * @param v2p95    次特效功能类 0.95 铰链项系数
      */
     @JsonIgnoreProperties(ignoreUnknown = true)
-    private record CoefDto(Double b0, Double time, Double gu, List<double[]> gh, Double pctl, Double pctl50,
-                           Double pctl80, Double pctl95, Double orap, Double redp, Double redlift,
-                           Double duallift, Double dualp, Double dualp60, Double dualp80, Double dualp90,
-                           Double dualO, Double dualR, Double dout, Double doutp2, Double wpair,
-                           Double v1p50, Double v1p80, Double v1p95, Double v2p50, Double v2p80,
-                           Double v2p95) {
+    private record CoefDTO(
+            Double b0,
+            Double time,
+            Double gu,
+            List<double[]> gh,
+            Double pctl,
+            Double pctl50,
+            Double pctl80,
+            Double pctl95,
+            Double pdiff,
+            Double orap,
+            Double redp,
+            Double redlift,
+            Double duallift,
+            Double dualp,
+            Double dualp60,
+            Double dualp80,
+            Double dualp90,
+            Double dualO,
+            Double dualR,
+            Double dout,
+            Double doutp2,
+            Double wpair,
+            Double v1p50,
+            Double v1p80,
+            Double v1p95,
+            Double v2p50,
+            Double v2p80,
+            Double v2p95) {
     }
 
     /**
@@ -628,7 +689,12 @@ public class WeaponValuationModelLoader {
      * @param p90 90% 分位
      */
     @JsonIgnoreProperties(ignoreUnknown = true)
-    private record ResidDto(Double p10, Double p25, Double p50, Double p75, Double p90) {
+    private record ResidDTO(
+            Double p10,
+            Double p25,
+            Double p50,
+            Double p75,
+            Double p90) {
     }
 
     /**
@@ -646,11 +712,23 @@ public class WeaponValuationModelLoader {
      * @param p12   双特效配对修正表
      * @param model 型号截距表
      * @param eff   特效修正表
+     * @param specM Specialist 分型号修正表
      */
     @JsonIgnoreProperties(ignoreUnknown = true)
-    private record TtkDto(Double b0, Double dmg, Double acc, Double dmg2, Double acc2, Double dac,
-                          Double e12, Double eo, Double er, Map<String, Double> p12,
-                          Map<String, Double> model, Map<String, double[]> eff) {
+    private record TtkDTO(
+            Double b0,
+            Double dmg,
+            Double acc,
+            Double dmg2,
+            Double acc2,
+            Double dac,
+            Double e12,
+            Double eo,
+            Double er,
+            Map<String, Double> p12,
+            Map<String, Double> model,
+            Map<String, double[]> eff,
+            Map<String, double[]> specM) {
     }
 
     /**
@@ -669,9 +747,18 @@ public class WeaponValuationModelLoader {
      * @param acP     命中分位表
      */
     @JsonIgnoreProperties(ignoreUnknown = true)
-    private record ModelDto(String name, Double alpha, Double or, Double rd, Double u,
-                            @JsonProperty("do") Double doValue, Double ttkM, List<double[]> h,
-                            Map<String, Double> ef, List<double[]> dmP, List<double[]> acP) {
+    private record ModelDTO(
+            String name,
+            Double alpha,
+            Double or,
+            Double rd,
+            Double u,
+            @JsonProperty("do") Double doValue,
+            Double ttkM,
+            List<double[]> h,
+            Map<String, Double> ef,
+            List<double[]> dmP,
+            List<double[]> acP) {
     }
 
     /**
@@ -686,9 +773,25 @@ public class WeaponValuationModelLoader {
      * @param s2    次特效斜率
      * @param p1    主特效分位表
      * @param p2    次特效分位表
+     * @param sz    功能类特效标准化一次项系数
+     * @param sz2   功能类特效标准化二次项系数
+     * @param vr    功能类特效标准化区间
+     * @param fa    特效与面板分位差交互系数
      */
     @JsonIgnoreProperties(ignoreUnknown = true)
-    private record EffectDto(String name, String cls, Map<String, double[]> tiers, Double b1, Double s1,
-                             Double b2, Double s2, List<double[]> p1, List<double[]> p2) {
+    private record EffectDTO(
+            String name,
+            String cls,
+            Map<String, double[]> tiers,
+            Double b1,
+            Double s1,
+            Double b2,
+            Double s2,
+            List<double[]> p1,
+            List<double[]> p2,
+            Double sz,
+            Double sz2,
+            double[] vr,
+            Double fa) {
     }
 }

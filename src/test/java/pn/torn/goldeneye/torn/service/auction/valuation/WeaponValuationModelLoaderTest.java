@@ -22,7 +22,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  * 武器估值模型加载器降级测试
  *
  * @author Bai
- * @version 1.9.9
+ * @version 1.9.10
  * @since 2026.12.08
  */
 @DisplayName("武器估值模型加载器降级测试")
@@ -62,15 +62,20 @@ class WeaponValuationModelLoaderTest {
     }
 
     @Test
-    @DisplayName("正常加载：解析生产模型并保留基线日期与型号表")
+    @DisplayName("正常加载：解析生产模型并保留基线日期、型号表与新增特征系数")
     void load_productionModel() {
         WeaponValuationModelLoader loader = new WeaponValuationModelLoader();
         WeaponValuationModel model = loader.getModel().orElseThrow();
         assertEquals(1, model.version());
         assertEquals("2026-11-18", model.baselineDate());
+        assertTrue(model.sourceHash().startsWith("cd227a12"));
         assertEquals(EXPECTED_MODEL_COUNT, model.modelsByName().size());
         assertTrue(model.effectsByName().keySet().stream()
                 .allMatch(model.ttk().eff()::containsKey));
+        assertTrue(model.coef().pdiff() != 0.0D);
+        assertTrue(model.ttk().specM().containsKey("ArmaLite M-15A4"));
+        WeaponValuationModel.EffectEntry revitalize = model.effectsByName().get("Revitalize");
+        assertTrue(revitalize != null && revitalize.vr() != null && revitalize.sz() != 0.0D);
     }
 
     @Test
@@ -109,6 +114,32 @@ class WeaponValuationModelLoaderTest {
         resources.put(MANIFEST_KEY, illegal);
         WeaponValuationModelLoader loader = new WeaponValuationModelLoader(classLoader(resources));
         assertTrue(loader.getModel().isEmpty());
+    }
+
+    @Test
+    @DisplayName("ttk.specM 非二元数值对：降级为空模型")
+    void load_invalidSpecM_returnsEmpty() throws IOException {
+        Map<String, byte[]> resources = new HashMap<>();
+        resources.put(MANIFEST_KEY, manifestBytes);
+        resources.put(MODEL_DIR.concat(modelFile), corruptSpecM());
+        WeaponValuationModelLoader loader = new WeaponValuationModelLoader(classLoader(resources));
+        assertTrue(loader.getModel().isEmpty());
+    }
+
+    /**
+     * 破坏 ttk.specM 结构，验证可选新字段的格式校验
+     *
+     * @return 结构损坏的模型 JSON 字节
+     * @throws IOException JSON 处理失败
+     */
+    private static byte[] corruptSpecM() throws IOException {
+        ObjectMapper objectMapper = new ObjectMapper();
+        ObjectNode node = (ObjectNode) objectMapper.readTree(modelBytes);
+        ObjectNode ttk = (ObjectNode) node.get("ttk");
+        ObjectNode specM = objectMapper.createObjectNode();
+        specM.putArray("ArmaLite M-15A4").add(0.1D);
+        ttk.set("specM", specM);
+        return objectMapper.writeValueAsBytes(node);
     }
 
     /**

@@ -24,7 +24,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  * 武器估值引擎金标准与边界测试
  *
  * @author Bai
- * @version 1.9.9
+ * @version 1.9.10
  * @since 2026.12.08
  */
 @DisplayName("武器估值引擎金标准与边界测试")
@@ -231,6 +231,18 @@ class WeaponValuationEngineTest {
         Optional<WeaponValuationResult> result = engine.evaluate(input);
         assertTrue(result.isPresent());
         assertEquals(model.baselineDate(), result.orElseThrow().baselineDate());
+    }
+
+    @Test
+    @DisplayName("Specialist 分型号修正与面板差、功能类特效二次项与新版 JS 引擎一致")
+    void evaluate_specialistAndFuncFeatures_matchUpdatedFormula() {
+        WeaponValuationInput specInput = new WeaponValuationInput("ArmaLite M-15A4", "Weapon",
+                new BigDecimal("70"), new BigDecimal("65"),
+                List.of(new WeaponValuationBonusInput("Specialist", 15),
+                        new WeaponValuationBonusInput("Assassinate", 70)));
+        WeaponValuationResult specResult = engine.evaluate(specInput, model).orElseThrow();
+        assertEquals(644657555.5512029D, specResult.median().doubleValue(), 644657555.5512029D * MEDIAN_TOLERANCE);
+        assertEquals(13.134886589025069D, specResult.ttk(), TTK_TOLERANCE);
     }
 
     /**

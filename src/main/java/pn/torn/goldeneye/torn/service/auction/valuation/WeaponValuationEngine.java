@@ -17,7 +17,7 @@ import static pn.torn.goldeneye.torn.model.torn.auction.valuation.WeaponValuatio
  * 拍卖行武器估值引擎
  *
  * @author Bai
- * @version 1.9.9
+ * @version 1.9.10
  * @since 2026.12.08
  */
 @Component
@@ -52,6 +52,14 @@ public class WeaponValuationEngine {
      * 档位跃迁平滑区间宽度
      */
     private static final double TIER_SMOOTH_RANGE = 0.06D;
+    /**
+     * 含分型号 TTK 专项修正的特效名
+     */
+    private static final String SPECIALIST_EFFECT = "Specialist";
+    /**
+     * 功能类特效标准化数值上限
+     */
+    private static final double FUNC_NORM_MAX = 1.5D;
 
     private final WeaponValuationModelLoader modelLoader;
 
@@ -131,16 +139,21 @@ public class WeaponValuationEngine {
         BonusSlot first = toSlot(model, input.bonuses(), 0);
         BonusSlot second = toSlot(model, input.bonuses(), 1);
         BonusSlot primary = primaryOf(first, second);
-        double panelPct = clamp01((interp(entry.dmP(), damage) + interp(entry.acP(), accuracy)) / 2.0D);
+        double damagePct = interp(entry.dmP(), damage);
+        double accuracyPct = interp(entry.acP(), accuracy);
+        double panelPct = clamp01((damagePct + accuracyPct) / 2.0D);
+        double panelDiff = accuracyPct - damagePct;
         EffectEntry firstEffect = resolveEffect(model, first);
         EffectEntry secondEffect = resolveEffect(model, second);
         double firstPct = firstEffect == null ? 0.0D : interp(firstEffect.p1(), first.value());
         double secondPct = secondEffect == null ? 0.0D : interp(secondTable(secondEffect), second.value());
+        double firstNorm = normalizeFuncValue(firstEffect, first.value());
+        double secondNorm = normalizeFuncValue(secondEffect, second.value());
         double whiteboardLog = whiteboardLogTtk(model.ttk(), entry, damage, accuracy);
         double ttkWhiteboard = Math.exp(whiteboardLog);
-        double ttk = Math.exp(logTtk(model.ttk(), whiteboardLog, first, second));
-        PriceContext context = new PriceContext(panelPct, Math.log(ttk) - Math.log(entry.ttkM()),
-                primary, first, second, firstEffect, secondEffect, firstPct, secondPct);
+        double ttk = Math.exp(logTtk(model.ttk(), entry.name(), whiteboardLog, first, second));
+        PriceContext context = new PriceContext(panelPct, panelDiff, Math.log(ttk) - Math.log(entry.ttkM()),
+                primary, first, second, firstEffect, secondEffect, firstPct, secondPct, firstNorm, secondNorm);
         double median = Math.exp(logPrice(model, entry, context));
         return buildResult(model, entry, context, median, ttk, ttkWhiteboard);
     }
@@ -370,14 +383,15 @@ public class WeaponValuationEngine {
     /**
      * 计算含特效的对数 TTK
      *
-     * @param ttk    TTK 参数
-     * @param base   白板对数 TTK
-     * @param first  第一条 bonus 槽
-     * @param second 第二条 bonus 槽
+     * @param ttk       TTK 参数
+     * @param modelName 武器型号名
+     * @param base      白板对数 TTK
+     * @param first     第一条 bonus 槽
+     * @param second    第二条 bonus 槽
      * @return 含特效对数 TTK
      */
-    private static double logTtk(TtkParams ttk, double base, BonusSlot first, BonusSlot second) {
-        double total = base + effectDelta(ttk, first, base) + effectDelta(ttk, second, base);
+    private static double logTtk(TtkParams ttk, String modelName, double base, BonusSlot first, BonusSlot second) {
+        double total = base + effectDelta(ttk, modelName, first, base) + effectDelta(ttk, modelName, second, base);
         if (first.hasType() && second.hasType()) {
             total += ttk.e12() * (first.value() / 100.0D) * (second.value() / 100.0D);
             total += ttk.p12().getOrDefault(dictionaryPair(first.type(), second.type(), "|"), 0.0D);
@@ -388,14 +402,15 @@ public class WeaponValuationEngine {
     }
 
     /**
-     * 计算单条 bonus 对对数 TTK 的增量
+     * 计算单条 bonus 对对数 TTK 的增量（含 Specialist 分型号修正）
      *
-     * @param ttk  TTK 参数
-     * @param slot 档位槽
-     * @param base 白板对数 TTK
+     * @param ttk       TTK 参数
+     * @param modelName 武器型号名
+     * @param slot      档位槽
+     * @param base      白板对数 TTK
      * @return 对数 TTK 增量
      */
-    private static double effectDelta(TtkParams ttk, BonusSlot slot, double base) {
+    private static double effectDelta(TtkParams ttk, String modelName, BonusSlot slot, double base) {
         if (!slot.hasType()) {
             return 0.0D;
         }
@@ -404,7 +419,14 @@ public class WeaponValuationEngine {
             return 0.0D;
         }
         double ratio = slot.value() / 100.0D;
-        return params.c0() + params.c1() * ratio + params.c2() * ratio * ratio + params.c3() * base;
+        double delta = params.c0() + params.c1() * ratio + params.c2() * ratio * ratio + params.c3() * base;
+        if (SPECIALIST_EFFECT.equals(slot.type())) {
+            DoublePair specCoef = ttk.specM().get(modelName);
+            if (specCoef != null) {
+                delta += specCoef.first() + specCoef.second() * ratio;
+            }
+        }
+        return delta;
     }
 
     /**
@@ -443,6 +465,7 @@ public class WeaponValuationEngine {
         double logPrice = coef.b0() + entry.alpha() + ttkHinge(coef, entry, context.logTtkDelta());
         logPrice += primaryEffectAdjust(entry, context.primary());
         logPrice += panelAdjust(coef, context.panelPct());
+        logPrice += panelDiffAdjust(coef, context);
         logPrice += coef.time() * model.weeks();
         logPrice += effectAdjust(coef, context);
         logPrice += tierStep(coef, entry, context.primary().tier());
@@ -506,7 +529,39 @@ public class WeaponValuationEngine {
     }
 
     /**
-     * 计算特效相关的线性项与功能类铰链项
+     * 计算面板分位差（命中分位减伤害分位）修正项
+     *
+     * @param coef    全局回归系数
+     * @param context 推理中间量
+     * @return 面板分位差修正项
+     */
+    private static double panelDiffAdjust(Coef coef, PriceContext context) {
+        double firstFa = context.firstEffect() == null ? 0.0D : context.firstEffect().fa();
+        double secondFa = context.secondEffect() == null ? 0.0D : context.secondEffect().fa();
+        return (coef.pdiff() + firstFa + secondFa) * context.panelDiff();
+    }
+
+    /**
+     * 计算功能类特效标准化数值，夹取到 [0, 1.5]
+     *
+     * @param effect 特效模型
+     * @param value  特效数值
+     * @return 标准化数值，非功能类或无有效区间时返回 0
+     */
+    private static double normalizeFuncValue(EffectEntry effect, int value) {
+        if (!isFunc(effect) || effect.vr() == null) {
+            return 0.0D;
+        }
+        double min = effect.vr().first();
+        double max = effect.vr().second();
+        if (max <= min) {
+            return 0.0D;
+        }
+        return Math.clamp((value - min) / (max - min), 0.0D, FUNC_NORM_MAX);
+    }
+
+    /**
+     * 计算特效相关的线性项、功能类标准化二次项与功能类铰链项
      *
      * @param coef    全局回归系数
      * @param context 推理中间量
@@ -515,10 +570,16 @@ public class WeaponValuationEngine {
     private static double effectAdjust(Coef coef, PriceContext context) {
         double total = 0.0D;
         if (context.firstEffect() != null) {
-            total += context.firstEffect().b1() + context.firstEffect().s1() * context.firstPct();
+            EffectEntry first = context.firstEffect();
+            double norm = context.firstNorm();
+            total += first.b1() + first.s1() * context.firstPct()
+                    + first.sz() * norm + first.sz2() * norm * norm;
         }
         if (context.secondEffect() != null) {
-            total += secondIntercept(context.secondEffect()) + secondSlope(context.secondEffect()) * context.secondPct();
+            EffectEntry second = context.secondEffect();
+            double norm = context.secondNorm();
+            total += secondIntercept(second) + secondSlope(second) * context.secondPct()
+                    + second.sz() * norm + second.sz2() * norm * norm;
         }
         if (isFunc(context.firstEffect())) {
             total += coef.v1p50() * Math.max(0.0D, context.firstPct() - 0.5D)
@@ -692,6 +753,7 @@ public class WeaponValuationEngine {
      * 对数价格的推理中间量
      *
      * @param panelPct     面板分位
+     * @param panelDiff    面板分位差（命中分位减伤害分位）
      * @param logTtkDelta  TTK 对数差
      * @param primary      主特效槽
      * @param first        第一条 bonus 槽
@@ -700,10 +762,12 @@ public class WeaponValuationEngine {
      * @param secondEffect 第二条 bonus 的特效模型
      * @param firstPct     第一条 bonus 的分位插值
      * @param secondPct    第二条 bonus 的分位插值
+     * @param firstNorm    第一条功能类 bonus 的标准化数值
+     * @param secondNorm   第二条功能类 bonus 的标准化数值
      */
-    private record PriceContext(double panelPct, double logTtkDelta, BonusSlot primary, BonusSlot first,
-                                BonusSlot second, EffectEntry firstEffect, EffectEntry secondEffect,
-                                double firstPct, double secondPct) {
+    private record PriceContext(double panelPct, double panelDiff, double logTtkDelta, BonusSlot primary,
+                                BonusSlot first, BonusSlot second, EffectEntry firstEffect, EffectEntry secondEffect,
+                                double firstPct, double secondPct, double firstNorm, double secondNorm) {
         /**
          * 判断是否为双特效
          *

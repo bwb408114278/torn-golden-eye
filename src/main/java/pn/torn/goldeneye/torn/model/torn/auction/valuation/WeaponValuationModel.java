@@ -21,7 +21,7 @@ import java.util.Set;
  * @param modelsByName  型号表，键为型号名
  * @param effectsByName 特效表，键为特效名
  * @author Bai
- * @version 1.9.9
+ * @version 1.9.10
  * @since 2026.12.08
  */
 public record WeaponValuationModel(
@@ -79,6 +79,7 @@ public record WeaponValuationModel(
      * @param pctl50   面板分位超过 0.5 的铰链项系数
      * @param pctl80   面板分位超过 0.8 的铰链项系数
      * @param pctl95   面板分位超过 0.95 的铰链项系数
+     * @param pdiff    命中分位与伤害分位差值的全局系数
      * @param orap     Orange 档位台阶
      * @param redp     Red 档位台阶
      * @param redlift  Red 档位的额外抬升项
@@ -108,6 +109,7 @@ public record WeaponValuationModel(
             double pctl50,
             double pctl80,
             double pctl95,
+            double pdiff,
             double orap,
             double redp,
             double redlift,
@@ -164,6 +166,7 @@ public record WeaponValuationModel(
      * @param p12   双特效配对修正表，键为按字典序拼接的 "A|B"
      * @param model 型号截距表，键为型号名
      * @param eff   特效修正表，值为 {@code [常数项, 一次项, 二次项, 白板对数项]}
+     * @param specM Specialist 特效分型号修正表，键为型号名，值为 {@code [常数项, 一次项]}
      */
     public record TtkParams(
             double b0,
@@ -177,7 +180,8 @@ public record WeaponValuationModel(
             double er,
             Map<String, Double> p12,
             Map<String, Double> model,
-            Map<String, TtkEffectCoef> eff) {
+            Map<String, TtkEffectCoef> eff,
+            Map<String, DoublePair> specM) {
     }
 
     /**
@@ -220,7 +224,11 @@ public record WeaponValuationModel(
      * @param b2    特效作为次特效（第二条 bonus）时的截距，null 表示沿用 b1
      * @param s2    特效作为次特效时的分位斜率，null 表示沿用 s1
      * @param p1    特效数值的分位表，作为主特效或唯一特效时使用
-     * @param p2    特效数值的分位表，作为次特效时优先使用，null 表示沿用 p1
+     * @param p2    特效数值的分位表，作为次特效时优先使用，空表表示沿用 p1
+     * @param sz    功能类特效标准化数值一次项系数
+     * @param sz2   功能类特效标准化数值二次项系数
+     * @param vr    功能类特效标准化区间 {@code [下界, 上界]}，无区间时为 null
+     * @param fa    特效与面板分位差（命中分位减伤害分位）的交互系数
      */
     public record EffectEntry(
             String name,
@@ -231,6 +239,10 @@ public record WeaponValuationModel(
             Double b2,
             Double s2,
             List<DoublePair> p1,
-            List<DoublePair> p2) {
+            List<DoublePair> p2,
+            double sz,
+            double sz2,
+            DoublePair vr,
+            double fa) {
     }
 }

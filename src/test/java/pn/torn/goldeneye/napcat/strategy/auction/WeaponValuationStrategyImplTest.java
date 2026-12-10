@@ -32,7 +32,7 @@ import static org.mockito.Mockito.*;
  * 武器估价策略纯参数契约与图文混发测试。
  *
  * @author Bai
- * @version 1.9.9
+ * @version 1.9.10
  * @since 2026.12.08
  */
 @DisplayName("武器估价策略测试")
@@ -72,8 +72,8 @@ class WeaponValuationStrategyImplTest {
         assertTrue(text.contains("【武器估值】ArmaLite M-15A4"));
         assertTrue(text.contains("伤害：70，命中：65，品质：橙色"));
         assertTrue(text.contains("特效 Specialist 15%，Assassinate 70%"));
-        assertTrue(text.contains("参考价：1.96b (1,955,721,349)，价格范围（1.53b – 2.34b）"));
-        assertTrue(text.contains("预计 10.59 回合战胜对手"));
+        assertTrue(text.contains("参考价：644.66m (644,657,556)，价格范围（497.75m – 776.19m）"));
+        assertTrue(text.contains("预计 13.13 回合战胜对手"));
         assertTrue(text.contains("参考价仅为模型估算，不是权威定价"));
         assertFalse(text.contains("2026-11-18"));
         verify(auctionDao).queryRecentByWeaponAndDualBonus("ArmaLite M-15A4", "Specialist", "Assassinate", 10);
@@ -149,13 +149,23 @@ class WeaponValuationStrategyImplTest {
     }
 
     @Test
-    @DisplayName("无参数时返回格式引导文案")
+    @DisplayName("无参数时返回格式引导文案并附带武器与特效别名（不含护甲别名）")
     void handle_blankParam_returnsGuide() {
         List<? extends QqMsgParam<?>> reply = strategy.handle(100L, new QqRecMsgSender(), "");
 
         assertEquals(1, reply.size());
         TextQqMsg textMsg = assertInstanceOf(TextQqMsg.class, reply.getFirst());
-        assertTrue(textMsg.getData().text().contains("g#武器估价#arma#70#65#spec:15#ass:70"));
+        String text = textMsg.getData().text();
+        assertTrue(text.contains("g#武器估价#arma#70#65#spec:15#ass:70"));
+        assertTrue(text.contains("支持的武器别名如下"));
+        assertTrue(text.contains("阿玛"));
+        assertTrue(text.contains("SA80"));
+        assertTrue(text.contains("M4"));
+        assertTrue(text.contains("KDC"));
+        assertTrue(text.contains("支持的特效别名如下"));
+        assertTrue(text.contains("回E"));
+        assertFalse(text.contains("R套"));
+        assertFalse(text.contains("EOD头"));
     }
 
     private static TornAuctionDO buildHistoryDeal(String itemName, String b1, int v1, String b2, int v2) {
