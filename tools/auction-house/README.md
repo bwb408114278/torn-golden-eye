@@ -11,7 +11,7 @@
 2. `weapon-valuation-preview.html`
    - 离线历史快照演示页，内置 60 条历史武器快照与状态切换条（正常 / 加载中 / 模型加载失败降级），无需填写 API Key 即可直接预览展示效果。
 
-3. `data/valuation-manifest.json` 与 `data/valuation-2026-11-18.cd227a12.json`
+3. `data/valuation-manifest.json` 与 `data/valuation-2026-11-18.59b88dac.json`
    - 武器估价模型清单文件与日期哈希参数文件，便于后续更新模型参数，也便于将来如需接入金眼后端时直接读取。
 
 4. `docs/weapon-valuation.md`
