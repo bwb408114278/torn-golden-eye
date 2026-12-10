@@ -15,8 +15,7 @@ import java.nio.charset.StandardCharsets;
 import java.util.HashMap;
 import java.util.Map;
 
-import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.junit.jupiter.api.Assertions.*;
 
 /**
  * 武器估值模型加载器降级测试
@@ -68,14 +67,17 @@ class WeaponValuationModelLoaderTest {
         WeaponValuationModel model = loader.getModel().orElseThrow();
         assertEquals(1, model.version());
         assertEquals("2026-11-18", model.baselineDate());
-        assertTrue(model.sourceHash().startsWith("cd227a12"));
+        assertTrue(model.sourceHash().startsWith("59b88dac"));
         assertEquals(EXPECTED_MODEL_COUNT, model.modelsByName().size());
         assertTrue(model.effectsByName().keySet().stream()
                 .allMatch(model.ttk().eff()::containsKey));
-        assertTrue(model.coef().pdiff() != 0.0D);
+        assertNotEquals(0.0D, model.coef().pdiff());
+        assertTrue(model.coef().funcNoTtk());
+        assertFalse(model.coef().dualH().isEmpty());
         assertTrue(model.ttk().specM().containsKey("ArmaLite M-15A4"));
         WeaponValuationModel.EffectEntry revitalize = model.effectsByName().get("Revitalize");
-        assertTrue(revitalize != null && revitalize.vr() != null && revitalize.sz() != 0.0D);
+        assertTrue(revitalize != null && revitalize.vr() != null
+                && revitalize.sz() != 0.0D && revitalize.sz3() != 0.0D);
     }
 
     @Test
@@ -194,6 +196,8 @@ class WeaponValuationModelLoaderTest {
      * @param file    模型文件名
      */
     @JsonIgnoreProperties(ignoreUnknown = true)
-    private record ManifestDto(Integer version, String file) {
+    private record ManifestDto(
+            Integer version,
+            String file) {
     }
 }

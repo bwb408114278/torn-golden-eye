@@ -4,6 +4,7 @@ import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Component;
 import pn.torn.goldeneye.torn.model.torn.auction.valuation.*;
 import pn.torn.goldeneye.torn.model.torn.auction.valuation.WeaponValuationModel.*;
+import pn.torn.goldeneye.torn.service.auction.valuation.WeaponTtkCalculator.BonusSlot;
 
 import java.math.BigDecimal;
 import java.util.ArrayList;
@@ -53,13 +54,17 @@ public class WeaponValuationEngine {
      */
     private static final double TIER_SMOOTH_RANGE = 0.06D;
     /**
-     * 含分型号 TTK 专项修正的特效名
-     */
-    private static final String SPECIALIST_EFFECT = "Specialist";
-    /**
      * 功能类特效标准化数值上限
      */
     private static final double FUNC_NORM_MAX = 1.5D;
+    /**
+     * funcNoTtk 开启时单特效跳过的深水区铰链拐点阈值
+     */
+    private static final double SINGLE_DEEP_HINGE_THRESHOLD = 0.35D;
+    /**
+     * 功能类特效高分段二次项起点
+     */
+    private static final double FUNC_NORM_TAIL_START = 0.5D;
 
     private final WeaponValuationModelLoader modelLoader;
 
@@ -149,9 +154,9 @@ public class WeaponValuationEngine {
         double secondPct = secondEffect == null ? 0.0D : interp(secondTable(secondEffect), second.value());
         double firstNorm = normalizeFuncValue(firstEffect, first.value());
         double secondNorm = normalizeFuncValue(secondEffect, second.value());
-        double whiteboardLog = whiteboardLogTtk(model.ttk(), entry, damage, accuracy);
+        double whiteboardLog = WeaponTtkCalculator.whiteboardLogTtk(model.ttk(), entry, damage, accuracy);
         double ttkWhiteboard = Math.exp(whiteboardLog);
-        double ttk = Math.exp(logTtk(model.ttk(), entry.name(), whiteboardLog, first, second));
+        double ttk = Math.exp(WeaponTtkCalculator.logTtk(model.ttk(), entry.name(), whiteboardLog, first, second));
         PriceContext context = new PriceContext(panelPct, panelDiff, Math.log(ttk) - Math.log(entry.ttkM()),
                 primary, first, second, firstEffect, secondEffect, firstPct, secondPct, firstNorm, secondNorm);
         double median = Math.exp(logPrice(model, entry, context));
@@ -365,94 +370,6 @@ public class WeaponValuationEngine {
     }
 
     /**
-     * 计算白板对数 TTK
-     *
-     * @param ttk      TTK 参数
-     * @param entry    命中的型号模型
-     * @param damage   面板伤害
-     * @param accuracy 面板命中
-     * @return 白板对数 TTK
-     */
-    private static double whiteboardLogTtk(TtkParams ttk, ModelEntry entry, double damage, double accuracy) {
-        return ttk.b0() + ttk.model().getOrDefault(entry.name(), 0.0D)
-                + ttk.dmg() * damage + ttk.acc() * accuracy
-                + ttk.dmg2() * damage * damage + ttk.acc2() * accuracy * accuracy
-                + ttk.dac() * damage * accuracy;
-    }
-
-    /**
-     * 计算含特效的对数 TTK
-     *
-     * @param ttk       TTK 参数
-     * @param modelName 武器型号名
-     * @param base      白板对数 TTK
-     * @param first     第一条 bonus 槽
-     * @param second    第二条 bonus 槽
-     * @return 含特效对数 TTK
-     */
-    private static double logTtk(TtkParams ttk, String modelName, double base, BonusSlot first, BonusSlot second) {
-        double total = base + effectDelta(ttk, modelName, first, base) + effectDelta(ttk, modelName, second, base);
-        if (first.hasType() && second.hasType()) {
-            total += ttk.e12() * (first.value() / 100.0D) * (second.value() / 100.0D);
-            total += ttk.p12().getOrDefault(dictionaryPair(first.type(), second.type(), "|"), 0.0D);
-        }
-        int orange = tierCount(first, ORANGE) + tierCount(second, ORANGE);
-        int red = tierCount(first, RED) + tierCount(second, RED);
-        return total + orange * ttk.eo() + red * ttk.er();
-    }
-
-    /**
-     * 计算单条 bonus 对对数 TTK 的增量（含 Specialist 分型号修正）
-     *
-     * @param ttk       TTK 参数
-     * @param modelName 武器型号名
-     * @param slot      档位槽
-     * @param base      白板对数 TTK
-     * @return 对数 TTK 增量
-     */
-    private static double effectDelta(TtkParams ttk, String modelName, BonusSlot slot, double base) {
-        if (!slot.hasType()) {
-            return 0.0D;
-        }
-        TtkEffectCoef params = ttk.eff().get(slot.type());
-        if (params == null) {
-            return 0.0D;
-        }
-        double ratio = slot.value() / 100.0D;
-        double delta = params.c0() + params.c1() * ratio + params.c2() * ratio * ratio + params.c3() * base;
-        if (SPECIALIST_EFFECT.equals(slot.type())) {
-            DoublePair specCoef = ttk.specM().get(modelName);
-            if (specCoef != null) {
-                delta += specCoef.first() + specCoef.second() * ratio;
-            }
-        }
-        return delta;
-    }
-
-    /**
-     * 统计档位命中次数
-     *
-     * @param slot 档位槽
-     * @param tier 目标档位
-     * @return 命中返回 1，否则返回 0
-     */
-    private static int tierCount(BonusSlot slot, WeaponValuationTierEnum tier) {
-        return slot.hasType() && slot.tier() == tier ? 1 : 0;
-    }
-
-    /**
-     * 按字典序拼接特效对
-     *
-     * @param first     第一个特效名
-     * @param second    第二个特效名
-     * @param separator 连接符
-     * @return 字典序拼接结果
-     */
-    private static String dictionaryPair(String first, String second, String separator) {
-        return first.compareTo(second) <= 0 ? first + separator + second : second + separator + first;
-    }
-
-    /**
      * 计算对数价格
      *
      * @param model   估值模型
@@ -462,7 +379,7 @@ public class WeaponValuationEngine {
      */
     private static double logPrice(WeaponValuationModel model, ModelEntry entry, PriceContext context) {
         Coef coef = model.coef();
-        double logPrice = coef.b0() + entry.alpha() + ttkHinge(coef, entry, context.logTtkDelta());
+        double logPrice = coef.b0() + entry.alpha() + ttkHinge(coef, entry, context);
         logPrice += primaryEffectAdjust(entry, context.primary());
         logPrice += panelAdjust(coef, context.panelPct());
         logPrice += panelDiffAdjust(coef, context);
@@ -487,28 +404,55 @@ public class WeaponValuationEngine {
     }
 
     /**
-     * 计算 TTK 对数差相关的铰链项
+     * 计算 TTK 对数差相关的铰链项（支持 funcNoTtk 与 dualH 规则）
      *
-     * @param coef  全局回归系数
-     * @param entry 命中的型号模型
-     * @param delta TTK 对数差
+     * @param coef    全局回归系数
+     * @param entry   命中的型号模型
+     * @param context 推理中间量
      * @return 铰链项合计
      */
-    private static double ttkHinge(Coef coef, ModelEntry entry, double delta) {
-        return coef.gu() * delta + hingeSum(coef.gh(), delta)
-                + entry.u() * delta + hingeSum(entry.h(), delta);
+    private static double ttkHinge(Coef coef, ModelEntry entry, PriceContext context) {
+        boolean funcNoTtk = coef.funcNoTtk();
+        if (funcNoTtk && !hasOutputOrWhiteboard(context)) {
+            return 0.0D;
+        }
+        double delta = context.logTtkDelta();
+        boolean hasDual = context.hasDual();
+        boolean skipDeepSingle = funcNoTtk && !hasDual;
+        double total = coef.gu() * delta + hingeSum(coef.gh(), delta, skipDeepSingle);
+        if (hasDual && !coef.dualH().isEmpty()) {
+            total += hingeSum(coef.dualH(), delta, false);
+        }
+        return total + entry.u() * delta + hingeSum(entry.h(), delta, skipDeepSingle);
+    }
+
+    /**
+     * 判断当前武器是否含输出类特效或为白板（非纯功能类）
+     *
+     * @param context 推理中间量
+     * @return 含输出类特效或白板时返回 true
+     */
+    private static boolean hasOutputOrWhiteboard(PriceContext context) {
+        boolean firstOut = context.first().hasType() && !isFunc(context.firstEffect());
+        boolean secondOut = context.second().hasType() && !isFunc(context.secondEffect());
+        boolean whiteboard = !context.first().hasType() && !context.second().hasType();
+        return firstOut || secondOut || whiteboard;
     }
 
     /**
      * 累加铰链项
      *
-     * @param table 铰链项表
-     * @param delta TTK 对数差
+     * @param table          铰链项表
+     * @param delta          TTK 对数差
+     * @param skipDeepSingle 是否跳过单特效深水区拐点
      * @return 铰链项合计
      */
-    private static double hingeSum(List<DoublePair> table, double delta) {
+    private static double hingeSum(List<DoublePair> table, double delta, boolean skipDeepSingle) {
         double total = 0.0D;
         for (DoublePair item : table) {
+            if (skipDeepSingle && item.first() >= SINGLE_DEEP_HINGE_THRESHOLD) {
+                continue;
+            }
             total += item.second() * Math.max(0.0D, -(delta + item.first()));
         }
         return total;
@@ -571,15 +515,12 @@ public class WeaponValuationEngine {
         double total = 0.0D;
         if (context.firstEffect() != null) {
             EffectEntry first = context.firstEffect();
-            double norm = context.firstNorm();
-            total += first.b1() + first.s1() * context.firstPct()
-                    + first.sz() * norm + first.sz2() * norm * norm;
+            total += first.b1() + first.s1() * context.firstPct() + funcNormAdjust(first, context.firstNorm());
         }
         if (context.secondEffect() != null) {
             EffectEntry second = context.secondEffect();
-            double norm = context.secondNorm();
             total += secondIntercept(second) + secondSlope(second) * context.secondPct()
-                    + second.sz() * norm + second.sz2() * norm * norm;
+                    + funcNormAdjust(second, context.secondNorm());
         }
         if (isFunc(context.firstEffect())) {
             total += coef.v1p50() * Math.max(0.0D, context.firstPct() - 0.5D)
@@ -592,6 +533,18 @@ public class WeaponValuationEngine {
                     + coef.v2p95() * Math.max(0.0D, context.secondPct() - 0.95D);
         }
         return total;
+    }
+
+    /**
+     * 计算功能类特效标准化数值多项式项（一次项、二次项与高分段二次项）
+     *
+     * @param effect 特效模型
+     * @param norm   标准化数值
+     * @return 多项式项合计
+     */
+    private static double funcNormAdjust(EffectEntry effect, double norm) {
+        double tail = Math.max(0.0D, norm - FUNC_NORM_TAIL_START);
+        return effect.sz() * norm + effect.sz2() * norm * norm + effect.sz3() * tail * tail;
     }
 
     /**
@@ -702,7 +655,7 @@ public class WeaponValuationEngine {
         if (context.primary().tier() == RED) {
             total += coef.dualR();
         }
-        String pairKey = dictionaryPair(context.first().type(), context.second().type(), "+");
+        String pairKey = WeaponTtkCalculator.dictionaryPair(context.first().type(), context.second().type(), "+");
         return total + model.duals().getOrDefault(pairKey, 0.0D);
     }
 
@@ -732,24 +685,6 @@ public class WeaponValuationEngine {
     }
 
     /**
-     * 单条 bonus 的档位槽
-     *
-     * @param type  特效类型，空串表示槽位缺失
-     * @param value 特效数值
-     * @param tier  依据特效区间反推的档位
-     */
-    private record BonusSlot(String type, int value, WeaponValuationTierEnum tier) {
-        /**
-         * 判断槽位是否有特效类型
-         *
-         * @return 有类型返回 true
-         */
-        boolean hasType() {
-            return !type.isEmpty();
-        }
-    }
-
-    /**
      * 对数价格的推理中间量
      *
      * @param panelPct     面板分位
@@ -765,9 +700,19 @@ public class WeaponValuationEngine {
      * @param firstNorm    第一条功能类 bonus 的标准化数值
      * @param secondNorm   第二条功能类 bonus 的标准化数值
      */
-    private record PriceContext(double panelPct, double panelDiff, double logTtkDelta, BonusSlot primary,
-                                BonusSlot first, BonusSlot second, EffectEntry firstEffect, EffectEntry secondEffect,
-                                double firstPct, double secondPct, double firstNorm, double secondNorm) {
+    private record PriceContext(
+            double panelPct,
+            double panelDiff,
+            double logTtkDelta,
+            BonusSlot primary,
+            BonusSlot first,
+            BonusSlot second,
+            EffectEntry firstEffect,
+            EffectEntry secondEffect,
+            double firstPct,
+            double secondPct,
+            double firstNorm,
+            double secondNorm) {
         /**
          * 判断是否为双特效
          *

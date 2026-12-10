@@ -234,15 +234,22 @@ class WeaponValuationEngineTest {
     }
 
     @Test
-    @DisplayName("Specialist 分型号修正与面板差、功能类特效二次项与新版 JS 引擎一致")
+    @DisplayName("Specialist 分型号修正、dualH、funcNoTtk 与功能类 sz3 二次项与新版 JS 引擎一致")
     void evaluate_specialistAndFuncFeatures_matchUpdatedFormula() {
         WeaponValuationInput specInput = new WeaponValuationInput("ArmaLite M-15A4", "Weapon",
                 new BigDecimal("70"), new BigDecimal("65"),
                 List.of(new WeaponValuationBonusInput("Specialist", 15),
                         new WeaponValuationBonusInput("Assassinate", 70)));
         WeaponValuationResult specResult = engine.evaluate(specInput, model).orElseThrow();
-        assertEquals(644657555.5512029D, specResult.median().doubleValue(), 644657555.5512029D * MEDIAN_TOLERANCE);
+        assertEquals(609301731.5076809D, specResult.median().doubleValue(), 609301731.5076809D * MEDIAN_TOLERANCE);
         assertEquals(13.134886589025069D, specResult.ttk(), TTK_TOLERANCE);
+
+        WeaponValuationInput funcInput = new WeaponValuationInput("ArmaLite M-15A4", "Weapon",
+                new BigDecimal("74"), new BigDecimal("58"),
+                List.of(new WeaponValuationBonusInput("Revitalize", 16)));
+        WeaponValuationResult funcResult = engine.evaluate(funcInput, model).orElseThrow();
+        assertEquals(5002953305.559765D, funcResult.median().doubleValue(), 5002953305.559765D * MEDIAN_TOLERANCE);
+        assertEquals(14.372973050725545D, funcResult.ttk(), TTK_TOLERANCE);
     }
 
     /**
@@ -302,7 +309,9 @@ class WeaponValuationEngineTest {
      * @param valuationById 以挂单 id 为键的期望估值
      */
     @JsonIgnoreProperties(ignoreUnknown = true)
-    private record GoldenDto(List<ListingDto> listings, Map<String, ValuationDto> valuationById) {
+    private record GoldenDto(
+            List<ListingDto> listings,
+            Map<String, ValuationDto> valuationById) {
     }
 
     /**
@@ -315,7 +324,12 @@ class WeaponValuationEngineTest {
      * @param bonuses bonus 列表
      */
     @JsonIgnoreProperties(ignoreUnknown = true)
-    private record ListingDto(long id, String name, String kind, StatsDto stats, List<BonusDto> bonuses) {
+    private record ListingDto(
+            long id,
+            String name,
+            String kind,
+            StatsDto stats,
+            List<BonusDto> bonuses) {
     }
 
     /**
@@ -325,7 +339,9 @@ class WeaponValuationEngineTest {
      * @param accuracy 面板命中
      */
     @JsonIgnoreProperties(ignoreUnknown = true)
-    private record StatsDto(BigDecimal damage, BigDecimal accuracy) {
+    private record StatsDto(
+            BigDecimal damage,
+            BigDecimal accuracy) {
     }
 
     /**
@@ -335,7 +351,9 @@ class WeaponValuationEngineTest {
      * @param value 特效数值
      */
     @JsonIgnoreProperties(ignoreUnknown = true)
-    private record BonusDto(String type, int value) {
+    private record BonusDto(
+            String type,
+            int value) {
     }
 
     /**
@@ -350,7 +368,13 @@ class WeaponValuationEngineTest {
      * @param warnings    告警列表
      */
     @JsonIgnoreProperties(ignoreUnknown = true)
-    private record ValuationDto(BigDecimal median, BigDecimal p25, BigDecimal p75, double panelPct,
-                                double ttk, String primaryTier, List<String> warnings) {
+    private record ValuationDto(
+            BigDecimal median,
+            BigDecimal p25,
+            BigDecimal p75,
+            double panelPct,
+            double ttk,
+            String primaryTier,
+            List<String> warnings) {
     }
 }

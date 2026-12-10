@@ -71,40 +71,44 @@ public record WeaponValuationModel(
      * <p>gh 为 TTK 相对基准对数差的铰链项表，每项形如 {@code [拐点, 系数]}；
      * 其余字段为面板、档位、双特效与功能类特效的线性项系数。</p>
      *
-     * @param b0       对数价格截距
-     * @param time     训练期周数系数
-     * @param gu       TTK 对数差的总体系数
-     * @param gh       TTK 对数差的铰链项表
-     * @param pctl     面板分位线性项系数
-     * @param pctl50   面板分位超过 0.5 的铰链项系数
-     * @param pctl80   面板分位超过 0.8 的铰链项系数
-     * @param pctl95   面板分位超过 0.95 的铰链项系数
-     * @param pdiff    命中分位与伤害分位差值的全局系数
-     * @param orap     Orange 档位台阶
-     * @param redp     Red 档位台阶
-     * @param redlift  Red 档位的额外抬升项
-     * @param duallift 双特效在高面板且 TTK 明显偏低时的抬升项
-     * @param dualp    双特效基础修正
-     * @param dualp60  双特效面板分位超过 0.6 的铰链项
-     * @param dualp80  双特效面板分位超过 0.8 的铰链项
-     * @param dualp90  双特效面板分位超过 0.9 的铰链项
-     * @param dualO    双特效且主档位为 Orange 的修正
-     * @param dualR    双特效且主档位为 Red 的修正
-     * @param dout     双输出特效基础修正
-     * @param doutp2   双输出特效的面板分位系数
-     * @param wpair    弱搭档特效的额外惩罚
-     * @param v1p50    主特效为功能类且分位超过 0.5 的铰链项系数
-     * @param v1p80    主特效为功能类且分位超过 0.8 的铰链项系数
-     * @param v1p95    主特效为功能类且分位超过 0.95 的铰链项系数
-     * @param v2p50    次特效为功能类且分位超过 0.5 的铰链项系数
-     * @param v2p80    次特效为功能类且分位超过 0.8 的铰链项系数
-     * @param v2p95    次特效为功能类且分位超过 0.95 的铰链项系数
+     * @param b0        对数价格截距
+     * @param time      训练期周数系数
+     * @param gu        TTK 对数差的总体系数
+     * @param gh        TTK 对数差的铰链项表
+     * @param dualH     双特效 TTK 对数差的额外铰链项表
+     * @param funcNoTtk 纯功能特效是否跳过 TTK 价格项（并限制单输出深水区铰链）
+     * @param pctl      面板分位线性项系数
+     * @param pctl50    面板分位超过 0.5 的铰链项系数
+     * @param pctl80    面板分位超过 0.8 的铰链项系数
+     * @param pctl95    面板分位超过 0.95 的铰链项系数
+     * @param pdiff     命中分位与伤害分位差值的全局系数
+     * @param orap      Orange 档位台阶
+     * @param redp      Red 档位台阶
+     * @param redlift   Red 档位的额外抬升项
+     * @param duallift  双特效在高面板且 TTK 明显偏低时的抬升项
+     * @param dualp     双特效基础修正
+     * @param dualp60   双特效面板分位超过 0.6 的铰链项
+     * @param dualp80   双特效面板分位超过 0.8 的铰链项
+     * @param dualp90   双特效面板分位超过 0.9 的铰链项
+     * @param dualO     双特效且主档位为 Orange 的修正
+     * @param dualR     双特效且主档位为 Red 的修正
+     * @param dout      双输出特效基础修正
+     * @param doutp2    双输出特效的面板分位系数
+     * @param wpair     弱搭档特效的额外惩罚
+     * @param v1p50     主特效为功能类且分位超过 0.5 的铰链项系数
+     * @param v1p80     主特效为功能类且分位超过 0.8 的铰链项系数
+     * @param v1p95     主特效为功能类且分位超过 0.95 的铰链项系数
+     * @param v2p50     次特效为功能类且分位超过 0.5 的铰链项系数
+     * @param v2p80     次特效为功能类且分位超过 0.8 的铰链项系数
+     * @param v2p95     次特效为功能类且分位超过 0.95 的铰链项系数
      */
     public record Coef(
             double b0,
             double time,
             double gu,
             List<DoublePair> gh,
+            List<DoublePair> dualH,
+            boolean funcNoTtk,
             double pctl,
             double pctl50,
             double pctl80,
@@ -227,6 +231,7 @@ public record WeaponValuationModel(
      * @param p2    特效数值的分位表，作为次特效时优先使用，空表表示沿用 p1
      * @param sz    功能类特效标准化数值一次项系数
      * @param sz2   功能类特效标准化数值二次项系数
+     * @param sz3   功能类特效标准化数值超过 0.5 后的二次项系数
      * @param vr    功能类特效标准化区间 {@code [下界, 上界]}，无区间时为 null
      * @param fa    特效与面板分位差（命中分位减伤害分位）的交互系数
      */
@@ -242,6 +247,7 @@ public record WeaponValuationModel(
             List<DoublePair> p2,
             double sz,
             double sz2,
+            double sz3,
             DoublePair vr,
             double fa) {
     }

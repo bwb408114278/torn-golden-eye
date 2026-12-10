@@ -72,7 +72,7 @@ class WeaponValuationStrategyImplTest {
         assertTrue(text.contains("【武器估值】ArmaLite M-15A4"));
         assertTrue(text.contains("伤害：70，命中：65，品质：橙色"));
         assertTrue(text.contains("特效 Specialist 15%，Assassinate 70%"));
-        assertTrue(text.contains("参考价：644.66m (644,657,556)，价格范围（497.75m – 776.19m）"));
+        assertTrue(text.contains("参考价：609.3m (609,301,732)，价格范围（480.6m – 736.85m）"));
         assertTrue(text.contains("预计 13.13 回合战胜对手"));
         assertTrue(text.contains("参考价仅为模型估算，不是权威定价"));
         assertFalse(text.contains("2026-11-18"));
