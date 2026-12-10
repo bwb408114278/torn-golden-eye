@@ -29,14 +29,14 @@ import java.util.Map;
  *   <li>载荷哈希基于完整摘要载荷快照的规范化JSON({@link StockNoticePayloadCanonicalizer#sha256})</li>
  *   <li>经 {@link StockNoticeSendService#sendSingleMessageResult} 发送(HTTP 2xx且body非空视为成功),
  *       发送前以 {@link StockNoticeSendRecorder} 完成数据库级领取与payload冻结</li>
- *   <li>发送成功回写SENT;发送失败回写FAILED_RETRYABLE并由后续调度自动重发,
- *       达到3次总尝试上限后为FAILED_FINAL;回写异常时通知停留SENDING由领取租约超时恢复,
+ *   <li>发送成功回写SENT;发送失败回写FAILED_RETRYABLE并由后续调度每5分钟自动重发,
+ *       达到288次总尝试上限(约24小时)后为FAILED_FINAL;回写异常时通知停留SENDING由领取租约超时恢复,
  *       不等待人工审核</li>
  * </ol>
  * 时间一律使用注入的 {@link StockMarketClock},禁止使用真实墙钟。
  *
  * @author Bai
- * @version 1.6.6
+ * @version 1.9.10
  * @since 2026.08.09
  */
 @Slf4j
@@ -89,8 +89,8 @@ public class StockDailySummaryNoticeService {
      * <p>
      * 与普通通知共用同一发送闭包:先以数据库级领取(置为SENDING并累计一次尝试)为唯一发送入口,
      * 领取失败说明该摘要已被其他发送流程持有,直接跳过;领取成功后冻结最终payload再调用Bot。
-     * 发送成功回写SENT;失败回写FAILED_RETRYABLE由后续调度自动重发,达到3次总尝试上限后为
-     * FAILED_FINAL;冻结或回写异常时通知停留SENDING,由领取租约超时按结果未知恢复,
+     * 发送成功回写SENT;失败回写FAILED_RETRYABLE由后续调度每5分钟自动重发,达到288次总尝试
+     * 上限(约24小时)后为FAILED_FINAL;冻结或回写异常时通知停留SENDING,由领取租约超时按结果未知恢复,
      * 不等待人工审核,也不回滚任何交易事实。
      *
      * @param notice      通知审计DO(须已保存并具备主键)

@@ -7,11 +7,15 @@ import pn.torn.goldeneye.repository.dao.torn.stocks.portfolio.TornStockAlphaDail
 import pn.torn.goldeneye.repository.dao.torn.stocks.portfolio.TornStockMarketBar15mDAO;
 import pn.torn.goldeneye.repository.model.torn.stocks.portfolio.TornStockAlphaDailySnapshotDO;
 import pn.torn.goldeneye.repository.model.torn.stocks.portfolio.TornStockMarketBar15mDO;
+import pn.torn.goldeneye.torn.service.stocks.alert.alpha.basis.StockAlphaPriceBasis;
+import pn.torn.goldeneye.torn.service.stocks.alert.alpha.basis.StockAlphaPriceBasisRegistry;
 import pn.torn.goldeneye.torn.service.stocks.alert.alpha.config.StockAlphaRuleDefinition;
+import pn.torn.goldeneye.torn.service.stocks.alert.alpha.ranking.StockAlphaRankingCalculator;
 import pn.torn.goldeneye.torn.service.stocks.alert.alpha.ranking.StockAlphaRankingResult;
 import pn.torn.goldeneye.torn.service.stocks.alert.market.Stock15mBarBuildService;
 import pn.torn.goldeneye.torn.service.stocks.alert.market.StockMarketClock;
 
+import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.LocalTime;
@@ -27,13 +31,14 @@ import java.util.stream.Collectors;
  *       无行情自然日不参与统计,共同有效日不足时fail-closed返回空结果。</li>
  *   <li>{@link #buildDailyClosesForEndedDay(LocalDateTime)}: 单个已结束自然日的快照构建,
  *       生产首次<strong>有效</strong>触发点为次日α窗口起点(08:00桶),00:00–07:45各桶由调度器按窗口规则跳过;
- *       未完整时后续窗口内轮次继续重试。</li>
+ *       未完整时后续窗口内轮次继续重试;该日共同有效日窗口足够时同时落库该日α排名,
+ *       已完整但缺排名时只补写排名。</li>
  *   <li>{@link #buildDailyCloses(LocalDate)}: 预填与缺口修复,只对已结束自然日批量写入,
  *       不创建无交易日伪快照,也不把未结束自然日的部分bar冻结为日终事实。</li>
  * </ol>
  *
  * @author Bai
- * @version 1.6.5
+ * @version 1.9.10
  * @since 2026.09.05
  */
 @Slf4j
@@ -143,7 +148,10 @@ public class StockAlphaDailyCloseService {
      *       按 {@code StockAlphaExecutionBarPolicy#isDecisionWindowOpen(LocalDateTime)} 跳过;</li>
      *   <li>该自然日快照仍未完整时,后续每个窗口内已结束轮次继续以同一"最近已结束自然日"为界重试,
      *       直到补齐或自然日推进;</li>
-     *   <li>已结束自然日快照完整时,不读取bar、不写入;</li>
+     *   <li>该自然日快照完整但缺少排名时,只读取已持久化快照补写排名,不读取bar;</li>
+     *   <li>该自然日快照完整且已排名时,不读取bar、不写入;</li>
+     *   <li>首次构建该自然日收盘时,共同有效日窗口满足排名条件则与收盘快照同批写入当日α排名,
+     *       预热期不足时只写收盘快照,不阻塞日线构建;</li>
      *   <li>只有已结束自然日参与构建,绝不构建尚未结束的当前自然日。</li>
      * </ol>
      * 构建范围固定为单个已结束自然日:不把决策窗口内的每个自然日都当作必须补齐的缺口,
@@ -160,10 +168,143 @@ public class StockAlphaDailyCloseService {
             return 0;
         }
         DateRange range = DateRange.singleDay(endedDay);
-        if (isDayComplete(range)) {
+        List<TornStockAlphaDailySnapshotDO> existingSnapshots = selectSnapshots(range);
+        if (isDayRanked(range, existingSnapshots)) {
             return 0;
         }
-        return buildDailyCloses(range);
+        if (!commonCloses(existingSnapshots, range).isEmpty()) {
+            return persistEndedDayRankings(endedDay);
+        }
+        return buildEndedDayCloses(endedDay);
+    }
+
+    /**
+     * 已结束自然日的收盘快照完整但缺少排名时,只补写排名,不重新扫描bar。
+     * <p>
+     * 排名只读已持久化的完整快照:共同有效日不足或最后一天不是该自然日时不写入,
+     * 由后续轮次在数据补齐后重新补齐排名。
+     *
+     * @param endedDay 已结束自然日
+     * @return 本次写入的排名快照条数
+     */
+    private int persistEndedDayRankings(LocalDate endedDay) {
+        Map<LocalDate, Map<Integer, StockAlphaDailyCloseCalculator.CloseResult>> daily = loadDailyCloses(endedDay);
+        List<StockAlphaRankingResult> rankings = rankEndedDay(endedDay, daily);
+        if (rankings.isEmpty()) {
+            return 0;
+        }
+        int written = persistRankings(endedDay, daily.get(endedDay), rankings);
+        log.info("α日线排名补写完成: businessDate={}, 写入条数={}", endedDay, written);
+        return written;
+    }
+
+    /**
+     * 构建已结束自然日的日线收盘快照,历史窗口满足排名条件时同时落库该日排名。
+     * <p>
+     * 当日成员不完整时不写入任何快照;历史共同有效日不足(如预热期不足21天)时只写收盘快照,
+     * 不阻塞日线构建,也不写入不完整排名。
+     *
+     * @param endedDay 已结束自然日
+     * @return 本次写入的快照条数
+     */
+    private int buildEndedDayCloses(LocalDate endedDay) {
+        Map<Integer, StockAlphaDailyCloseCalculator.CloseResult> closes = computeEndedDayCloses(endedDay);
+        if (!isCompleteMemberSet(closes.keySet())) {
+            log.warn("α日线收盘计算未覆盖完整股票池,本次不写入: businessDate={}", endedDay);
+            return 0;
+        }
+        Map<LocalDate, Map<Integer, StockAlphaDailyCloseCalculator.CloseResult>> daily = loadDailyCloses(endedDay);
+        daily.put(endedDay, closes);
+        List<StockAlphaRankingResult> rankings = rankEndedDay(endedDay, daily);
+        int written;
+        if (rankings.isEmpty()) {
+            written = batchInsert(closes.values().stream().map(this::buildSnapshot).toList());
+        } else {
+            written = batchInsert(buildRankedSnapshots(endedDay, closes, rankings));
+        }
+        log.info("α日线快照构建完成: businessDate={}, 写入条数={}, 是否含排名={}",
+                endedDay, written, !rankings.isEmpty());
+        return written;
+    }
+
+    /**
+     * 扫描已结束自然日的bar计算当日收盘结果。
+     *
+     * @param endedDay 已结束自然日
+     * @return 股票ID到收盘结果的映射;无可用bar或成员不完整时返回空Map
+     */
+    private Map<Integer, StockAlphaDailyCloseCalculator.CloseResult> computeEndedDayCloses(LocalDate endedDay) {
+        List<TornStockMarketBar15mDO> bars = barDao.selectByStocksAndTimeRange(
+                StockAlphaRuleDefinition.stockUniverse(), endedDay.atStartOfDay(),
+                endedDay.plusDays(1).atStartOfDay(), BAR_BUILD_VERSION);
+        Map<Integer, StockAlphaDailyCloseCalculator.CloseResult> closes = calculateDaily(bars).get(endedDay);
+        return closes == null ? Map.of() : closes;
+    }
+
+    /**
+     * 判断已结束自然日的快照是否已完整且已带排名。
+     * <p>
+     * 只有35支成员全部合法收盘且每支都已有{@code rankPosition}与{@code alphaScore}时才算已排名:
+     * 该口径命中时本轮既不扫描bar也不写入,避免重复计算与重复更新。
+     *
+     * @param range     该自然日范围
+     * @param snapshots 该自然日已持久化快照
+     * @return 已完整且已排名时返回true
+     */
+    private boolean isDayRanked(DateRange range, List<TornStockAlphaDailySnapshotDO> snapshots) {
+        Map<Integer, TornStockAlphaDailySnapshotDO> ranked = new HashMap<>();
+        if (snapshots == null) {
+            return false;
+        }
+        for (TornStockAlphaDailySnapshotDO snapshot : snapshots) {
+            if (isUsableSnapshot(snapshot) && range.contains(snapshot.getBusinessDate())) {
+                ranked.put(snapshot.getStocksId(), snapshot);
+            }
+        }
+        if (!isCompleteMemberSet(ranked.keySet())) {
+            return false;
+        }
+        return ranked.values().stream().allMatch(snapshot -> snapshot.getRankPosition() != null
+                && snapshot.getAlphaScore() != null);
+    }
+
+    /**
+     * 按生产口径计算已结束自然日的α排名。
+     * <p>
+     * 只有共同有效日数量达到排名下限且窗口最后一天就是该自然日时才计算:预热期不足时返回空列表,
+     * 由调用方按"只写收盘快照"处理,不产生不完整排名。
+     *
+     * @param endedDay 已结束自然日
+     * @param daily    自然日到收盘结果的映射(含当日)
+     * @return 排名结果;不满足排名条件或口径无法形成完整序列时返回空列表
+     */
+    private List<StockAlphaRankingResult> rankEndedDay(
+            LocalDate endedDay, Map<LocalDate, Map<Integer, StockAlphaDailyCloseCalculator.CloseResult>> daily) {
+        List<LocalDate> rankingDates = completeDates(daily);
+        if (rankingDates.size() < StockAlphaRuleDefinition.RANKING_MIN_COMMON_DAYS
+                || !endedDay.equals(rankingDates.getLast())) {
+            log.warn("α共同有效日不足,本次只写收盘快照不写排名: businessDate={}, commonDays={}",
+                    endedDay, rankingDates.size());
+            return List.of();
+        }
+        Map<Integer, List<BigDecimal>> closeSeries = StockAlphaPriceBasisRegistry.productionBasis()
+                .closeSeries(new StockAlphaPriceBasis.StockAlphaBasisInput(rankingDates, daily, Map.of()));
+        return closeSeries.isEmpty() ? List.of() : StockAlphaRankingCalculator.calculate(closeSeries);
+    }
+
+    /**
+     * 筛选成员完整的排名自然日(升序)。
+     *
+     * @param daily 自然日到收盘结果的映射
+     * @return 升序的成员完整自然日
+     */
+    private List<LocalDate> completeDates(
+            Map<LocalDate, Map<Integer, StockAlphaDailyCloseCalculator.CloseResult>> daily) {
+        return daily.entrySet().stream()
+                .filter(entry -> entry.getValue() != null && isCompleteMemberSet(entry.getValue().keySet()))
+                .map(Map.Entry::getKey)
+                .sorted()
+                .toList();
     }
 
     /**
@@ -192,16 +333,6 @@ public class StockAlphaDailyCloseService {
         return isLastBucketOfNaturalDay(roundTime)
                 ? roundTime.toLocalDate()
                 : roundTime.toLocalDate().minusDays(1);
-    }
-
-    /**
-     * 判断日期范围内是否存在已完整的共同有效自然日。
-     *
-     * @param range 日期范围
-     * @return 范围内存在成员完整的自然日时返回true
-     */
-    private boolean isDayComplete(DateRange range) {
-        return !commonCloses(selectSnapshots(range), range).isEmpty();
     }
 
     /**
@@ -270,14 +401,31 @@ public class StockAlphaDailyCloseService {
      * @param rankingDate 排名日期
      * @param closes      该日期的收盘结果
      * @param rankings    排名结果
+     * @return 本次写入的排名快照条数
      */
-    public void persistRankings(LocalDate rankingDate,
-                                Map<Integer, StockAlphaDailyCloseCalculator.CloseResult> closes,
-                                List<StockAlphaRankingResult> rankings) {
+    public int persistRankings(LocalDate rankingDate,
+                               Map<Integer, StockAlphaDailyCloseCalculator.CloseResult> closes,
+                               List<StockAlphaRankingResult> rankings) {
         if (rankingDate == null || closes == null || closes.isEmpty() || rankings == null || rankings.isEmpty()) {
-            return;
+            return 0;
         }
-        List<TornStockAlphaDailySnapshotDO> pending = new ArrayList<>();
+        return batchInsert(buildRankedSnapshots(rankingDate, closes, rankings));
+    }
+
+    /**
+     * 把排名结果组装为携带排名字段的日线快照。
+     * <p>
+     * 缺少对应收盘结果或收盘日期与排名日期不一致的股票不写入排名,避免把排名写到错误的业务日。
+     *
+     * @param rankingDate 排名日期
+     * @param closes      该日期的收盘结果
+     * @param rankings    排名结果
+     * @return 携带排名字段的日线快照
+     */
+    private List<TornStockAlphaDailySnapshotDO> buildRankedSnapshots(
+            LocalDate rankingDate, Map<Integer, StockAlphaDailyCloseCalculator.CloseResult> closes,
+            List<StockAlphaRankingResult> rankings) {
+        List<TornStockAlphaDailySnapshotDO> pending = new ArrayList<>(rankings.size());
         for (StockAlphaRankingResult ranking : rankings) {
             StockAlphaDailyCloseCalculator.CloseResult close = closes.get(ranking.stocksId());
             if (close == null || !rankingDate.equals(close.businessDate())) {
@@ -287,7 +435,7 @@ public class StockAlphaDailyCloseService {
             }
             pending.add(buildRankingSnapshot(close, ranking));
         }
-        batchInsert(pending);
+        return pending;
     }
 
     /**

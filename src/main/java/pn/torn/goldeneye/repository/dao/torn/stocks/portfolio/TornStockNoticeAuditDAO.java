@@ -17,21 +17,25 @@ import java.util.List;
  * 必须由上层进入组级恢复或人工核验路径,而不是在本层被静默转为0行成功语义。
  *
  * @author Bai
- * @version 1.6.6
+ * @version 1.9.10
  * @since 2026.07.24
  */
 @Repository
 public class TornStockNoticeAuditDAO extends ServiceImpl<TornStockNoticeAuditMapper, TornStockNoticeAuditDO> {
 
     /**
-     * 查询可发送通知(PENDING或未达尝试上限的FAILED_RETRYABLE)。
+     * 查询可发送通知(PENDING或未达尝试上限且已满重发间隔的FAILED_RETRYABLE)。
      * <p>
      * 本查询只用于生成本轮待发送集合,不构成互斥:是否可发送必须由 {@link #claimByIds} 的原子领取结果决定。
      *
-     * @return 可发送通知列表
+     * @param retryBefore 可重发时间上界(含),上次尝试时间不晚于该值的FAILED_RETRYABLE通知才可发送
+     * @return 可发送通知列表;可重发时间上界为空时返回空列表
      */
-    public List<TornStockNoticeAuditDO> selectSendableNotices() {
-        return baseMapper.selectSendableNotices();
+    public List<TornStockNoticeAuditDO> selectSendableNotices(LocalDateTime retryBefore) {
+        if (retryBefore == null) {
+            return List.of();
+        }
+        return baseMapper.selectSendableNotices(retryBefore);
     }
 
     /**
@@ -87,14 +91,16 @@ public class TornStockNoticeAuditDAO extends ServiceImpl<TornStockNoticeAuditMap
      * @param noticeIds   通知ID列表
      * @param claimToken  本次领取标识
      * @param businessNow 本次发送编排的统一业务时间
+     * @param retryBefore 可重发时间上界(含),上次尝试时间晚于该值的FAILED_RETRYABLE通知不可领取
      * @return 实际领取行数;入参为空时返回0
      */
-    public int claimByIds(List<Long> noticeIds, String claimToken, LocalDateTime businessNow) {
+    public int claimByIds(List<Long> noticeIds, String claimToken, LocalDateTime businessNow,
+                          LocalDateTime retryBefore) {
         if (noticeIds == null || noticeIds.isEmpty() || claimToken == null || claimToken.isBlank()
-                || businessNow == null) {
+                || businessNow == null || retryBefore == null) {
             return 0;
         }
-        return baseMapper.claimByIds(noticeIds, claimToken, businessNow);
+        return baseMapper.claimByIds(noticeIds, claimToken, businessNow, retryBefore);
     }
 
     /**
@@ -103,15 +109,18 @@ public class TornStockNoticeAuditDAO extends ServiceImpl<TornStockNoticeAuditMap
      * @param rebalanceAssociationId 换仓关联标识
      * @param claimToken             本次领取标识
      * @param businessNow            本次发送编排的统一业务时间
+     * @param retryBefore            可重发时间上界(含),两腿上次尝试时间晚于该值时不可领取
      * @return 实际领取行数;完整组为2,否则为0;入参为空时返回0
      */
     public int claimByRebalanceAssociationId(String rebalanceAssociationId, String claimToken,
-                                             LocalDateTime businessNow) {
+                                             LocalDateTime businessNow, LocalDateTime retryBefore) {
         if (rebalanceAssociationId == null || rebalanceAssociationId.isBlank()
-                || claimToken == null || claimToken.isBlank() || businessNow == null) {
+                || claimToken == null || claimToken.isBlank()
+                || businessNow == null || retryBefore == null) {
             return 0;
         }
-        return baseMapper.claimByRebalanceAssociationId(rebalanceAssociationId, claimToken, businessNow);
+        return baseMapper.claimByRebalanceAssociationId(rebalanceAssociationId, claimToken, businessNow,
+                retryBefore);
     }
 
     /**

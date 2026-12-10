@@ -24,7 +24,7 @@ import java.util.List;
  * 不再由SQL隐式使用 {@code CURRENT_TIMESTAMP},避免应用、容器与数据库时区不一致。
  *
  * @author Bai
- * @version 1.6.6
+ * @version 1.9.10
  * @since 2026.07.24
  */
 @Mapper
@@ -35,12 +35,15 @@ public interface TornStockNoticeAuditMapper extends BaseMapper<TornStockNoticeAu
      * <p>
      * 一次调度的全部发送均从本查询开始;是否真正可发送由后续原子领取决定,
      * 因此本查询不构成互斥,禁止依据查询结果直接调用Bot。
+     * 可重发通知必须已满重发间隔:上次尝试时间晚于{@code retryBefore}的FAILED_RETRYABLE
+     * 仍处于失败冷却期,不进入本轮待发送集合。
      * α换仓关联组中组状态已进入终态({@code SENT}/{@code FAILED_FINAL}/{@code INCONSISTENT})的腿
      * 不再进入待发送集合,避免组级异常终态被普通发送查询再次投递。
      *
+     * @param retryBefore 可重发时间上界(含),上次尝试时间不晚于该值的FAILED_RETRYABLE通知才可发送
      * @return 可发送通知列表(按ID升序)
      */
-    List<TornStockNoticeAuditDO> selectSendableNotices();
+    List<TornStockNoticeAuditDO> selectSendableNotices(@Param("retryBefore") LocalDateTime retryBefore);
 
     /**
      * 按换仓关联标识读取该α换仓关联组的完整通知集合(不限发送状态)。
@@ -85,16 +88,20 @@ public interface TornStockNoticeAuditMapper extends BaseMapper<TornStockNoticeAu
      * 原子领取一批通知:置为SENDING、写入领取标识与领取时间并累计一次发送尝试。
      * <p>
      * 只有 {@code PENDING}/{@code FAILED_RETRYABLE} 且未达尝试上限的通知可被领取;
+     * {@code FAILED_RETRYABLE} 还必须距上次尝试已满重发间隔(上次尝试时间不晚于{@code retryBefore}),
+     * 未满冷却期的通知不参与本次领取;
      * 返回更新行数,调用方必须校验行数等于期望通知数,行数不足时禁止调用Bot。
      *
      * @param noticeIds   通知ID列表
      * @param claimToken  本次领取标识
      * @param businessNow 本次发送编排的统一业务时间
+     * @param retryBefore 可重发时间上界(含),上次尝试时间晚于该值的FAILED_RETRYABLE通知不可领取
      * @return 实际领取行数
      */
     int claimByIds(@Param("noticeIds") List<Long> noticeIds,
                    @Param("claimToken") String claimToken,
-                   @Param("businessNow") LocalDateTime businessNow);
+                   @Param("businessNow") LocalDateTime businessNow,
+                   @Param("retryBefore") LocalDateTime retryBefore);
 
     /**
      * 以换仓关联标识为单位原子领取α换仓关联组的两腿。
@@ -103,15 +110,20 @@ public interface TornStockNoticeAuditMapper extends BaseMapper<TornStockNoticeAu
      * 尝试次数完全相同,且两腿组状态按兼容口径一致(NULL与PENDING视为同一待发送口径)时,
      * 才在同一条SQL内一次领取两腿并写入组状态SENDING;任一条件不满足时更新0行,调用方禁止调用Bot。
      * 已SENT、已达上限、尝试次数分叉或组状态不一致的腿不会被领取,避免组内事实分叉继续进入发送流程。
+     * <p>
+     * 可领取口径同时要求两腿距上次尝试已满重发间隔(上次尝试时间不晚于{@code retryBefore}),
+     * 处于失败冷却期的腿不可领取。
      *
      * @param rebalanceAssociationId 换仓关联标识
      * @param claimToken             本次领取标识
      * @param businessNow            本次发送编排的统一业务时间
+     * @param retryBefore            可重发时间上界(含),两腿上次尝试时间晚于该值时不可领取
      * @return 实际领取行数;完整组为2,否则为0
      */
     int claimByRebalanceAssociationId(@Param("rebalanceAssociationId") String rebalanceAssociationId,
                                       @Param("claimToken") String claimToken,
-                                      @Param("businessNow") LocalDateTime businessNow);
+                                      @Param("businessNow") LocalDateTime businessNow,
+                                      @Param("retryBefore") LocalDateTime retryBefore);
 
     /**
      * 将本次领取成功的通知标记为已发送(SENT)。

@@ -29,11 +29,11 @@ import static org.mockito.ArgumentMatchers.*;
 import static org.mockito.Mockito.*;
 
 /**
- * 股票通知发送服务测试,覆盖NapCat响应判定、开关门禁、数据库级领取、冻结复用、
+ * 股票通知发送服务测试,覆盖NapCat响应判定、开关门禁、数据库级领取(含重发冷却上界)、冻结复用、
  * 失败自动重发、统一业务时钟与α换仓关联组原子闭包。
  *
  * @author Bai
- * @version 1.6.6
+ * @version 1.9.10
  * @since 2026.07.28
  */
 @DisplayName("股票通知发送服务测试")
@@ -77,10 +77,10 @@ class StockNoticeSendServiceTest {
     @BeforeEach
     void stubClaimSuccess() {
         lenient().when(marketClock.now()).thenReturn(BUSINESS_NOW);
-        lenient().when(noticeAuditDao.claimByIds(anyList(), anyString(), any(LocalDateTime.class)))
-                .thenAnswer(invocation -> ((List<?>) invocation.getArgument(0)).size());
+        lenient().when(noticeAuditDao.claimByIds(anyList(), anyString(), any(LocalDateTime.class),
+                any(LocalDateTime.class))).thenAnswer(invocation -> ((List<?>) invocation.getArgument(0)).size());
         lenient().when(noticeAuditDao.claimByRebalanceAssociationId(anyString(), anyString(),
-                any(LocalDateTime.class))).thenReturn(2);
+                any(LocalDateTime.class), any(LocalDateTime.class))).thenReturn(2);
         // 终态回写默认按真实数据库行为返回完整行数,避免掩盖"回写行数不足"的ERROR口径
         lenient().when(noticeAuditDao.markSentByIds(anyList(), anyString(), any(LocalDateTime.class)))
                 .thenAnswer(invocation -> ((List<?>) invocation.getArgument(0)).size());
@@ -106,7 +106,7 @@ class StockNoticeSendServiceTest {
      */
     private void stubGroupClaimHoldingBoth(TornStockNoticeAuditDO... legs) {
         when(noticeAuditDao.claimByRebalanceAssociationId(eq(REBALANCE_ASSOCIATION), anyString(),
-                any(LocalDateTime.class))).thenAnswer(invocation -> {
+                any(LocalDateTime.class), any(LocalDateTime.class))).thenAnswer(invocation -> {
             String claimToken = invocation.getArgument(1);
             for (TornStockNoticeAuditDO leg : legs) {
                 leg.setSendStatus("SENDING");
@@ -167,7 +167,7 @@ class StockNoticeSendServiceTest {
 
         service().sendPendingNotices();
 
-        verify(noticeAuditDao, never()).selectSendableNotices();
+        verify(noticeAuditDao, never()).selectSendableNotices(any());
         verify(virtualBatchDao, never()).listByIds(any());
     }
 
@@ -176,13 +176,13 @@ class StockNoticeSendServiceTest {
     void sendPendingNotices_recoversStaleClaimsBeforeQuery() {
         when(sysSettingManager.getSettingValue(any())).thenReturn("true");
         when(noticeAuditDao.recoverStaleClaims(any(LocalDateTime.class), any(LocalDateTime.class))).thenReturn(1);
-        when(noticeAuditDao.selectSendableNotices()).thenReturn(List.of());
+        when(noticeAuditDao.selectSendableNotices(any())).thenReturn(List.of());
 
         service().sendPendingNotices();
 
         // 租约边界固定为businessNow减5分钟,恢复时间与租约截止时间来自同一businessNow
         verify(noticeAuditDao).recoverStaleClaims(BUSINESS_NOW.minusMinutes(5), BUSINESS_NOW);
-        verify(noticeAuditDao).selectSendableNotices();
+        verify(noticeAuditDao).selectSendableNotices(BUSINESS_NOW.minusMinutes(5));
         verify(bot, never()).sendRequest(any(BotHttpReqParam.class), eq(String.class));
     }
 
@@ -191,7 +191,7 @@ class StockNoticeSendServiceTest {
     void sendPendingNotices_missingBatch_marksFinalWithoutSending() {
         when(sysSettingManager.getSettingValue(any())).thenReturn("true");
         TornStockNoticeAuditDO notice = notice(10L, null);
-        when(noticeAuditDao.selectSendableNotices()).thenReturn(List.of(notice));
+        when(noticeAuditDao.selectSendableNotices(any())).thenReturn(List.of(notice));
 
         service().sendPendingNotices();
 
@@ -205,7 +205,7 @@ class StockNoticeSendServiceTest {
     void sendPendingNotices_httpFailure_recordsActualFailureReason() {
         when(sysSettingManager.getSettingValue(any())).thenReturn("true");
         TornStockNoticeAuditDO notice = notice(11L, 21L);
-        when(noticeAuditDao.selectSendableNotices()).thenReturn(List.of(notice));
+        when(noticeAuditDao.selectSendableNotices(any())).thenReturn(List.of(notice));
         when(virtualBatchDao.listByIds(any())).thenReturn(List.of(batch(21L)));
         when(composeService.composeAndMergeNotices(any(), any()))
                 .thenReturn(List.of(new StockNoticeComposeService.ComposedMessage(List.of(11L), "测试通知")));
@@ -226,7 +226,7 @@ class StockNoticeSendServiceTest {
         when(sysSettingManager.getSettingValue(any())).thenReturn("true");
         TornStockNoticeAuditDO valid = notice(12L, 22L);
         TornStockNoticeAuditDO missing = notice(13L, 23L);
-        when(noticeAuditDao.selectSendableNotices()).thenReturn(List.of(valid, missing));
+        when(noticeAuditDao.selectSendableNotices(any())).thenReturn(List.of(valid, missing));
         when(virtualBatchDao.listByIds(any())).thenReturn(List.of(batch(22L)));
         when(composeService.composeAndMergeNotices(any(), any()))
                 .thenReturn(List.of(new StockNoticeComposeService.ComposedMessage(List.of(12L), "测试通知")));
@@ -247,7 +247,7 @@ class StockNoticeSendServiceTest {
     void sendPendingNotices_successfulResponse_marksNoticesSentAndBindsClaimToken() {
         when(sysSettingManager.getSettingValue(any())).thenReturn("true");
         TornStockNoticeAuditDO notice = notice(14L, 24L);
-        when(noticeAuditDao.selectSendableNotices()).thenReturn(List.of(notice));
+        when(noticeAuditDao.selectSendableNotices(any())).thenReturn(List.of(notice));
         when(virtualBatchDao.listByIds(any())).thenReturn(List.of(batch(24L)));
         when(composeService.composeAndMergeNotices(any(), any()))
                 .thenReturn(List.of(new StockNoticeComposeService.ComposedMessage(List.of(14L), "测试通知")));
@@ -259,7 +259,8 @@ class StockNoticeSendServiceTest {
         service().sendPendingNotices();
 
         ArgumentCaptor<String> claimCaptor = ArgumentCaptor.forClass(String.class);
-        verify(noticeAuditDao).claimByIds(eq(List.of(14L)), claimCaptor.capture(), eq(BUSINESS_NOW));
+        verify(noticeAuditDao).claimByIds(eq(List.of(14L)), claimCaptor.capture(), eq(BUSINESS_NOW),
+                eq(BUSINESS_NOW.minusMinutes(5)));
         ArgumentCaptor<String> sentCaptor = ArgumentCaptor.forClass(String.class);
         verify(noticeAuditDao).markSentByIds(eq(List.of(14L)), sentCaptor.capture(), eq(BUSINESS_NOW));
         assertEquals(claimCaptor.getValue(), sentCaptor.getValue(), "终态回写必须绑定同一领取标识");
@@ -271,7 +272,7 @@ class StockNoticeSendServiceTest {
     void sendPendingNotices_capturesFinalizeCommandPreservesFieldsAndHash() {
         when(sysSettingManager.getSettingValue(any())).thenReturn("true");
         TornStockNoticeAuditDO notice = notice(15L, 25L);
-        when(noticeAuditDao.selectSendableNotices()).thenReturn(List.of(notice));
+        when(noticeAuditDao.selectSendableNotices(any())).thenReturn(List.of(notice));
         when(virtualBatchDao.listByIds(any())).thenReturn(List.of(batch(25L)));
         when(composeService.composeAndMergeNotices(any(), any()))
                 .thenReturn(List.of(new StockNoticeComposeService.ComposedMessage(List.of(15L), "灾难关闭文本")));
@@ -304,7 +305,7 @@ class StockNoticeSendServiceTest {
     void sendPendingNotices_finalizePartialUpdate_stopsBotSending() {
         when(sysSettingManager.getSettingValue(any())).thenReturn("true");
         TornStockNoticeAuditDO notice = notice(16L, 26L);
-        when(noticeAuditDao.selectSendableNotices()).thenReturn(List.of(notice));
+        when(noticeAuditDao.selectSendableNotices(any())).thenReturn(List.of(notice));
         when(virtualBatchDao.listByIds(any())).thenReturn(List.of(batch(26L)));
         when(composeService.composeAndMergeNotices(any(), any()))
                 .thenReturn(List.of(new StockNoticeComposeService.ComposedMessage(List.of(16L), "文本")));
@@ -323,11 +324,12 @@ class StockNoticeSendServiceTest {
     void sendPendingNotices_claimNotAcquired_doesNotCallBotAndReleasesClaim() {
         when(sysSettingManager.getSettingValue(any())).thenReturn("true");
         TornStockNoticeAuditDO notice = notice(19L, 29L);
-        when(noticeAuditDao.selectSendableNotices()).thenReturn(List.of(notice));
+        when(noticeAuditDao.selectSendableNotices(any())).thenReturn(List.of(notice));
         when(virtualBatchDao.listByIds(any())).thenReturn(List.of(batch(29L)));
         when(composeService.composeAndMergeNotices(any(), any()))
                 .thenReturn(List.of(new StockNoticeComposeService.ComposedMessage(List.of(19L), "测试通知")));
-        when(noticeAuditDao.claimByIds(eq(List.of(19L)), anyString(), any(LocalDateTime.class))).thenReturn(0);
+        when(noticeAuditDao.claimByIds(eq(List.of(19L)), anyString(), any(LocalDateTime.class),
+                any(LocalDateTime.class))).thenReturn(0);
 
         service().sendPendingNotices();
 
@@ -342,7 +344,7 @@ class StockNoticeSendServiceTest {
     void sendPendingNotices_frozenPendingNotice_reusesFrozenTextWithoutRecompose() {
         when(sysSettingManager.getSettingValue(any())).thenReturn("true");
         TornStockNoticeAuditDO frozen = frozenNotice(17L, 27L, "已冻结文本");
-        when(noticeAuditDao.selectSendableNotices()).thenReturn(List.of(frozen));
+        when(noticeAuditDao.selectSendableNotices(any())).thenReturn(List.of(frozen));
         when(virtualBatchDao.listByIds(any())).thenReturn(List.of(batch(27L)));
         when(projectProperty.getVipGroupId()).thenReturn(10001L);
         when(bot.sendRequest(any(BotHttpReqParam.class), eq(String.class)))
@@ -369,7 +371,7 @@ class StockNoticeSendServiceTest {
     void sendPendingNotices_frozenPendingNotice_botFailure_marksRetryableWithoutRefinalize() {
         when(sysSettingManager.getSettingValue(any())).thenReturn("true");
         TornStockNoticeAuditDO frozen = frozenNotice(18L, 28L, "已冻结文本");
-        when(noticeAuditDao.selectSendableNotices()).thenReturn(List.of(frozen));
+        when(noticeAuditDao.selectSendableNotices(any())).thenReturn(List.of(frozen));
         when(virtualBatchDao.listByIds(any())).thenReturn(List.of(batch(28L)));
         when(projectProperty.getVipGroupId()).thenReturn(10001L);
         when(bot.sendRequest(any(BotHttpReqParam.class), eq(String.class)))
@@ -390,7 +392,7 @@ class StockNoticeSendServiceTest {
         TornStockNoticeAuditDO retryable = frozenNotice(20L, 30L, "首次冻结文本");
         retryable.setSendStatus("FAILED_RETRYABLE");
         retryable.setSendAttemptCount(1);
-        when(noticeAuditDao.selectSendableNotices()).thenReturn(List.of(retryable));
+        when(noticeAuditDao.selectSendableNotices(any())).thenReturn(List.of(retryable));
         when(virtualBatchDao.listByIds(any())).thenReturn(List.of(batch(30L)));
         when(projectProperty.getVipGroupId()).thenReturn(10001L);
         when(bot.sendRequest(any(BotHttpReqParam.class), eq(String.class)))
@@ -398,7 +400,8 @@ class StockNoticeSendServiceTest {
 
         service().sendPendingNotices();
 
-        verify(noticeAuditDao).claimByIds(eq(List.of(20L)), anyString(), eq(BUSINESS_NOW));
+        verify(noticeAuditDao).claimByIds(eq(List.of(20L)), anyString(), eq(BUSINESS_NOW),
+                eq(BUSINESS_NOW.minusMinutes(5)));
         ArgumentCaptor<BotHttpReqParam> paramCaptor = ArgumentCaptor.forClass(BotHttpReqParam.class);
         verify(bot).sendRequest(paramCaptor.capture(), eq(String.class));
         assertTrue(String.valueOf(paramCaptor.getValue().body()).contains("首次冻结文本"),
@@ -418,7 +421,7 @@ class StockNoticeSendServiceTest {
         summary.setSendStatus("PENDING");
         summary.setPayloadSnapshot("{\"noticeType\":\"DAILY_SUMMARY\",\"summaryDate\":\"2026-09-05\","
                 + "\"groupId\":10001,\"messageText\":\"每日摘要正文\"}");
-        when(noticeAuditDao.selectSendableNotices()).thenReturn(List.of(summary));
+        when(noticeAuditDao.selectSendableNotices(any())).thenReturn(List.of(summary));
         when(noticeAuditDao.finalizePayload(any(), any(LocalDateTime.class))).thenReturn(1);
         when(projectProperty.getVipGroupId()).thenReturn(10001L);
         when(bot.sendRequest(any(BotHttpReqParam.class), eq(String.class)))
@@ -445,7 +448,7 @@ class StockNoticeSendServiceTest {
         annual.setSendStatus("PENDING");
         annual.setPayloadSnapshot("{\"noticeType\":\"ANNUAL_SETTLEMENT\",\"settleYear\":2026,"
                 + "\"groupId\":10001,\"messageText\":\"年度报告正文\"}");
-        when(noticeAuditDao.selectSendableNotices()).thenReturn(List.of(annual));
+        when(noticeAuditDao.selectSendableNotices(any())).thenReturn(List.of(annual));
         when(noticeAuditDao.finalizePayload(any(), any(LocalDateTime.class))).thenReturn(1);
         when(projectProperty.getVipGroupId()).thenReturn(10001L);
         when(bot.sendRequest(any(BotHttpReqParam.class), eq(String.class)))
@@ -473,7 +476,7 @@ class StockNoticeSendServiceTest {
         hold.setPayloadSnapshot("{\"noticeType\":\"ALPHA_HOLD\",\"trackCode\":\"VIP_ALPHA#1\","
                 + "\"decisionBusinessDate\":\"2026-09-30\",\"groupId\":10001,"
                 + "\"messageText\":\"继续持有正文\"}");
-        when(noticeAuditDao.selectSendableNotices()).thenReturn(List.of(hold));
+        when(noticeAuditDao.selectSendableNotices(any())).thenReturn(List.of(hold));
         when(noticeAuditDao.finalizePayload(any(), any(LocalDateTime.class))).thenReturn(1);
         when(projectProperty.getVipGroupId()).thenReturn(10001L);
         when(bot.sendRequest(any(BotHttpReqParam.class), eq(String.class)))
@@ -495,7 +498,7 @@ class StockNoticeSendServiceTest {
         when(sysSettingManager.getSettingValue(any())).thenReturn("true");
         TornStockNoticeAuditDO sellLeg = rebalanceLeg(31L, 501L, REBALANCE_ASSOCIATION, "SELL", 1);
         TornStockNoticeAuditDO buyLeg = rebalanceLeg(32L, 502L, REBALANCE_ASSOCIATION, "BUY", 2);
-        when(noticeAuditDao.selectSendableNotices()).thenReturn(List.of(sellLeg, buyLeg));
+        when(noticeAuditDao.selectSendableNotices(any())).thenReturn(List.of(sellLeg, buyLeg));
         when(virtualBatchDao.listByIds(any())).thenReturn(List.of(batch(501L), batch(502L)));
         when(noticeAuditDao.selectByRebalanceAssociationId(REBALANCE_ASSOCIATION))
                 .thenReturn(List.of(sellLeg, buyLeg));
@@ -512,7 +515,7 @@ class StockNoticeSendServiceTest {
         verify(noticeAuditDao).selectByRebalanceAssociationId(REBALANCE_ASSOCIATION);
         // 关联组必须以关联组为单位领取,不能只领取一条腿
         verify(noticeAuditDao).claimByRebalanceAssociationId(eq(REBALANCE_ASSOCIATION), anyString(),
-                eq(BUSINESS_NOW));
+                eq(BUSINESS_NOW), eq(BUSINESS_NOW.minusMinutes(5)));
         assertEquals(2, capturedFinalizeCommands().size(), "完整两腿关联组必须同时冻结两条通知");
         // 两腿必须在同一SQL语义内写入SENT与组状态SENT,禁止按通知ID逐条回写
         verify(noticeAuditDao).markRebalanceGroupSent(eq(REBALANCE_ASSOCIATION), anyString(), eq(BUSINESS_NOW));
@@ -527,7 +530,7 @@ class StockNoticeSendServiceTest {
         when(sysSettingManager.getSettingValue(any())).thenReturn("true");
         TornStockNoticeAuditDO sellLeg = rebalanceLeg(33L, 501L, REBALANCE_ASSOCIATION, "SELL", 1);
         TornStockNoticeAuditDO buyLeg = rebalanceLeg(34L, 502L, REBALANCE_ASSOCIATION, "BUY", 2);
-        when(noticeAuditDao.selectSendableNotices()).thenReturn(List.of(sellLeg, buyLeg));
+        when(noticeAuditDao.selectSendableNotices(any())).thenReturn(List.of(sellLeg, buyLeg));
         when(virtualBatchDao.listByIds(any())).thenReturn(List.of(batch(501L), batch(502L)));
         when(noticeAuditDao.selectByRebalanceAssociationId(REBALANCE_ASSOCIATION))
                 .thenReturn(List.of(sellLeg, buyLeg));
@@ -554,7 +557,7 @@ class StockNoticeSendServiceTest {
         when(sysSettingManager.getSettingValue(any())).thenReturn("true");
         TornStockNoticeAuditDO sellLeg = rebalanceLeg(51L, 501L, REBALANCE_ASSOCIATION, "SELL", 1);
         TornStockNoticeAuditDO buyLeg = rebalanceLeg(52L, 502L, REBALANCE_ASSOCIATION, "BUY", 2);
-        when(noticeAuditDao.selectSendableNotices()).thenReturn(List.of(sellLeg, buyLeg));
+        when(noticeAuditDao.selectSendableNotices(any())).thenReturn(List.of(sellLeg, buyLeg));
         when(virtualBatchDao.listByIds(any())).thenReturn(List.of(batch(501L), batch(502L)));
         when(noticeAuditDao.selectByRebalanceAssociationId(REBALANCE_ASSOCIATION))
                 .thenReturn(List.of(sellLeg, buyLeg));
@@ -586,7 +589,7 @@ class StockNoticeSendServiceTest {
         when(sysSettingManager.getSettingValue(any())).thenReturn("true");
         TornStockNoticeAuditDO sellLeg = rebalanceLeg(53L, 501L, REBALANCE_ASSOCIATION, "SELL", 1);
         TornStockNoticeAuditDO buyLeg = rebalanceLeg(54L, 502L, REBALANCE_ASSOCIATION, "BUY", 2);
-        when(noticeAuditDao.selectSendableNotices()).thenReturn(List.of(sellLeg, buyLeg));
+        when(noticeAuditDao.selectSendableNotices(any())).thenReturn(List.of(sellLeg, buyLeg));
         when(virtualBatchDao.listByIds(any())).thenReturn(List.of(batch(501L), batch(502L)));
         when(noticeAuditDao.selectByRebalanceAssociationId(REBALANCE_ASSOCIATION))
                 .thenReturn(List.of(sellLeg, buyLeg));
@@ -617,7 +620,7 @@ class StockNoticeSendServiceTest {
                 "α换仓合并消息", "2026-09-05T11:00:00", "FAILED_RETRYABLE");
         TornStockNoticeAuditDO buyLeg = frozenRebalanceLeg(26L, 502L, REBALANCE_ASSOCIATION, "BUY", 2,
                 "α换仓合并消息", "2026-09-05T11:00:00", "FAILED_RETRYABLE");
-        when(noticeAuditDao.selectSendableNotices()).thenReturn(List.of(sellLeg, buyLeg));
+        when(noticeAuditDao.selectSendableNotices(any())).thenReturn(List.of(sellLeg, buyLeg));
         when(virtualBatchDao.listByIds(any())).thenReturn(List.of(batch(501L), batch(502L)));
         when(noticeAuditDao.selectByRebalanceAssociationId(REBALANCE_ASSOCIATION))
                 .thenReturn(List.of(sellLeg, buyLeg));
@@ -628,7 +631,7 @@ class StockNoticeSendServiceTest {
         service().sendPendingNotices();
 
         verify(noticeAuditDao).claimByRebalanceAssociationId(eq(REBALANCE_ASSOCIATION), anyString(),
-                eq(BUSINESS_NOW));
+                eq(BUSINESS_NOW), eq(BUSINESS_NOW.minusMinutes(5)));
         ArgumentCaptor<BotHttpReqParam> paramCaptor = ArgumentCaptor.forClass(BotHttpReqParam.class);
         verify(bot, times(1)).sendRequest(paramCaptor.capture(), eq(String.class));
         assertTrue(String.valueOf(paramCaptor.getValue().body()).contains("α换仓合并消息"),
@@ -644,7 +647,7 @@ class StockNoticeSendServiceTest {
         TornStockNoticeAuditDO sellLeg = frozenRebalanceLeg(35L, 501L, REBALANCE_ASSOCIATION, "SELL", 1,
                 "α换仓合并消息", "2026-09-05T11:00:00", "PENDING");
         TornStockNoticeAuditDO buyLeg = rebalanceLeg(36L, 502L, REBALANCE_ASSOCIATION, "BUY", 2);
-        when(noticeAuditDao.selectSendableNotices()).thenReturn(List.of(sellLeg, buyLeg));
+        when(noticeAuditDao.selectSendableNotices(any())).thenReturn(List.of(sellLeg, buyLeg));
         when(virtualBatchDao.listByIds(any())).thenReturn(List.of(batch(501L), batch(502L)));
         when(noticeAuditDao.selectByRebalanceAssociationId(REBALANCE_ASSOCIATION))
                 .thenReturn(List.of(sellLeg, buyLeg));
@@ -677,7 +680,7 @@ class StockNoticeSendServiceTest {
                 "α换仓合并消息", "2026-09-05T11:00:00", "PENDING");
         TornStockNoticeAuditDO buyLeg = frozenRebalanceLeg(38L, 502L, REBALANCE_ASSOCIATION, "BUY", 2,
                 "α换仓合并消息", "2026-09-05T11:00:00", "PENDING");
-        when(noticeAuditDao.selectSendableNotices()).thenReturn(List.of(sellLeg, buyLeg));
+        when(noticeAuditDao.selectSendableNotices(any())).thenReturn(List.of(sellLeg, buyLeg));
         when(virtualBatchDao.listByIds(any())).thenReturn(List.of(batch(501L), batch(502L)));
         when(noticeAuditDao.selectByRebalanceAssociationId(REBALANCE_ASSOCIATION))
                 .thenReturn(List.of(sellLeg, buyLeg));
@@ -701,7 +704,7 @@ class StockNoticeSendServiceTest {
     void sendPendingNotices_alphaRebalanceMissingLeg_doesNotCallBot() {
         when(sysSettingManager.getSettingValue(any())).thenReturn("true");
         TornStockNoticeAuditDO sellLeg = rebalanceLeg(41L, 501L, REBALANCE_ASSOCIATION, "SELL", 1);
-        when(noticeAuditDao.selectSendableNotices()).thenReturn(List.of(sellLeg));
+        when(noticeAuditDao.selectSendableNotices(any())).thenReturn(List.of(sellLeg));
         when(virtualBatchDao.listByIds(any())).thenReturn(List.of(batch(501L)));
         when(noticeAuditDao.selectByRebalanceAssociationId(REBALANCE_ASSOCIATION)).thenReturn(List.of(sellLeg));
 
@@ -713,7 +716,8 @@ class StockNoticeSendServiceTest {
         verify(bot, never()).sendRequest(any(BotHttpReqParam.class), eq(String.class));
         verify(noticeAuditDao, never()).markRebalanceGroupSent(anyString(), anyString(), any());
         verify(noticeAuditDao, never()).finalizePayload(any(), any());
-        verify(noticeAuditDao, never()).claimByRebalanceAssociationId(anyString(), anyString(), any());
+        verify(noticeAuditDao, never()).claimByRebalanceAssociationId(anyString(), anyString(), any(),
+                any());
     }
 
     @Test
@@ -722,7 +726,7 @@ class StockNoticeSendServiceTest {
         when(sysSettingManager.getSettingValue(any())).thenReturn("true");
         TornStockNoticeAuditDO firstBuyLeg = rebalanceLeg(42L, 502L, REBALANCE_ASSOCIATION, "BUY", 2);
         TornStockNoticeAuditDO secondBuyLeg = rebalanceLeg(43L, 503L, REBALANCE_ASSOCIATION, "BUY", 2);
-        when(noticeAuditDao.selectSendableNotices()).thenReturn(List.of(firstBuyLeg, secondBuyLeg));
+        when(noticeAuditDao.selectSendableNotices(any())).thenReturn(List.of(firstBuyLeg, secondBuyLeg));
         when(virtualBatchDao.listByIds(any())).thenReturn(List.of(batch(502L), batch(503L)));
         when(noticeAuditDao.selectByRebalanceAssociationId(REBALANCE_ASSOCIATION))
                 .thenReturn(List.of(firstBuyLeg, secondBuyLeg));
@@ -742,7 +746,7 @@ class StockNoticeSendServiceTest {
         TornStockNoticeAuditDO sellLeg = rebalanceLeg(44L, 501L, REBALANCE_ASSOCIATION, "SELL", 1);
         TornStockNoticeAuditDO buyLeg = rebalanceLeg(45L, 502L, REBALANCE_ASSOCIATION, "BUY", 2);
         buyLeg.setPayloadSnapshot(rebalancePayload(502L, REBALANCE_ASSOCIATION, "BUY", 2, 12L, null, null));
-        when(noticeAuditDao.selectSendableNotices()).thenReturn(List.of(sellLeg, buyLeg));
+        when(noticeAuditDao.selectSendableNotices(any())).thenReturn(List.of(sellLeg, buyLeg));
         when(virtualBatchDao.listByIds(any())).thenReturn(List.of(batch(501L), batch(502L)));
         when(noticeAuditDao.selectByRebalanceAssociationId(REBALANCE_ASSOCIATION))
                 .thenReturn(List.of(sellLeg, buyLeg));
@@ -762,7 +766,7 @@ class StockNoticeSendServiceTest {
         TornStockNoticeAuditDO sentSellLeg = rebalanceLeg(46L, 501L, REBALANCE_ASSOCIATION, "SELL", 1, "SENT");
         TornStockNoticeAuditDO retryableBuyLeg =
                 rebalanceLeg(47L, 502L, REBALANCE_ASSOCIATION, "BUY", 2, "FAILED_RETRYABLE");
-        when(noticeAuditDao.selectSendableNotices()).thenReturn(List.of(retryableBuyLeg));
+        when(noticeAuditDao.selectSendableNotices(any())).thenReturn(List.of(retryableBuyLeg));
         when(virtualBatchDao.listByIds(any())).thenReturn(List.of(batch(502L)));
         when(noticeAuditDao.selectByRebalanceAssociationId(REBALANCE_ASSOCIATION))
                 .thenReturn(List.of(sentSellLeg, retryableBuyLeg));
@@ -775,7 +779,8 @@ class StockNoticeSendServiceTest {
         verify(bot, never()).sendRequest(any(BotHttpReqParam.class), eq(String.class));
         verify(noticeAuditDao, never()).markRebalanceGroupSent(anyString(), anyString(), any());
         verify(noticeAuditDao, never()).finalizePayload(any(), any());
-        verify(noticeAuditDao, never()).claimByRebalanceAssociationId(anyString(), anyString(), any());
+        verify(noticeAuditDao, never()).claimByRebalanceAssociationId(anyString(), anyString(), any(),
+                any());
     }
 
     @Test
@@ -794,7 +799,7 @@ class StockNoticeSendServiceTest {
             otherHeldLeg.setRebalanceGroupStatus("SENDING");
             otherHeldLeg.setSendAttemptCount(1);
         }
-        when(noticeAuditDao.selectSendableNotices()).thenReturn(List.of(sellLeg, buyLeg));
+        when(noticeAuditDao.selectSendableNotices(any())).thenReturn(List.of(sellLeg, buyLeg));
         when(virtualBatchDao.listByIds(any())).thenReturn(List.of(batch(501L), batch(502L)));
         // 首次读取用于组校验,第二次读取(恢复阶段)显示两腿已由other-token持有且为SENDING
         when(noticeAuditDao.selectByRebalanceAssociationId(REBALANCE_ASSOCIATION))
@@ -802,7 +807,7 @@ class StockNoticeSendServiceTest {
         when(composeService.composeAndMergeNotices(any(), any())).thenReturn(List.of(
                 new StockNoticeComposeService.ComposedMessage(List.of(61L, 62L), "α换仓合并消息")));
         when(noticeAuditDao.claimByRebalanceAssociationId(eq(REBALANCE_ASSOCIATION), anyString(),
-                any(LocalDateTime.class))).thenReturn(0);
+                any(LocalDateTime.class), any(LocalDateTime.class))).thenReturn(0);
 
         service().sendPendingNotices();
 
@@ -835,7 +840,7 @@ class StockNoticeSendServiceTest {
         when(sysSettingManager.getSettingValue(any())).thenReturn("true");
         TornStockNoticeAuditDO malformed = notice(48L, 501L);
         malformed.setNoticeType("ALPHA_REBALANCE");
-        when(noticeAuditDao.selectSendableNotices()).thenReturn(List.of(malformed));
+        when(noticeAuditDao.selectSendableNotices(any())).thenReturn(List.of(malformed));
         when(virtualBatchDao.listByIds(any())).thenReturn(List.of(batch(501L)));
 
         service().sendPendingNotices();
@@ -849,7 +854,7 @@ class StockNoticeSendServiceTest {
     @DisplayName("无可发送通知_不调用Bot不冻结不回写")
     void sendPendingNotices_noSendableNotices_doesNotCallBot() {
         when(sysSettingManager.getSettingValue(any())).thenReturn("true");
-        when(noticeAuditDao.selectSendableNotices()).thenReturn(List.of());
+        when(noticeAuditDao.selectSendableNotices(any())).thenReturn(List.of());
 
         service().sendPendingNotices();
 

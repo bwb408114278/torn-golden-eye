@@ -29,7 +29,7 @@ import java.util.stream.Collectors;
  *       租约恢复、领取、冻结、成功/失败回写全部复用该时间,禁止在同一调用链中读取多个不同瞬间</li>
  *   <li>按{@code businessNow - 5分钟}恢复领取租约超时仍未回写的通知
  *       (进程崩溃或回写异常时按结果未知回到可重发/最终失败)</li>
- *   <li>查询可发送通知(PENDING与未达上限的FAILED_RETRYABLE),批量查询关联批次信息,
+ *   <li>查询可发送通知(PENDING与未达上限且已满重发间隔的FAILED_RETRYABLE),批量查询关联批次信息,
  *       无有效批次的通知置为FAILED_FINAL人工核验终态</li>
  *   <li>按通知类型分流: α换仓通知交由 {@link StockRebalanceNoticeSender} 以完整两腿关联组
  *       组合成一条原子消息发送;普通通知调用
@@ -38,7 +38,7 @@ import java.util.stream.Collectors;
  *   <li>每条消息发送前必须以数据库级领取为唯一入口:领取行数不足不得调用Bot并释放本次领取;
  *       未冻结通知在领取后冻结最终payload并校验更新行数</li>
  *   <li>发送经 {@link StockNoticeBotSender} 执行,状态回写经 {@link StockNoticeSendRecorder} 执行;
- *       失败未达3次总尝试上限进入FAILED_RETRYABLE由后续调度自动重发,达到上限进入FAILED_FINAL,
+ *       失败未达288次总尝试上限进入FAILED_RETRYABLE由后续调度每5分钟自动重发,达到上限进入FAILED_FINAL,
  *       SENT不得再次发送</li>
  *   <li>α换仓关联组以完整两腿为单位领取与回写终态:组级回写行数不足时由
  *       {@link pn.torn.goldeneye.torn.service.stocks.alert.notice.rebalance.RebalanceGroupRecoveryPolicy}
@@ -51,7 +51,7 @@ import java.util.stream.Collectors;
  * {@link StockNoticeBotSender}、{@link StockRebalanceNoticeSender} 承担。
  *
  * @author Bai
- * @version 1.6.6
+ * @version 1.9.10
  * @since 2026.07.25
  */
 @Slf4j
@@ -95,7 +95,7 @@ public class StockNoticeSendService {
      * <ol>
      *   <li>校验 {@link SettingConstants#KEY_VIP_STOCK_FORMAL_NOTICE_ENABLED} 开关,非"true"直接返回</li>
      *   <li>恢复领取租约超时的SENDING通知,保证崩溃或回写异常后状态可解释且可自动重发</li>
-     *   <li>查询可发送通知,无记录直接返回</li>
+     *   <li>按{@code businessNow - 5分钟}查询可发送通知(可重发通知必须已满重发间隔),无记录直接返回</li>
      *   <li>批量查询关联批次信息(用通知的batchId集合),买卖类通知无有效批次时置为FAILED_FINAL</li>
      *   <li>α换仓通知按{@code rebalanceAssociationId}成组交由 {@link StockRebalanceNoticeSender}
      *       读取完整两腿、以关联组为单位领取并只调用Bot一次;其余通知组合合并后逐条领取发送</li>
@@ -117,7 +117,8 @@ public class StockNoticeSendService {
         LocalDateTime businessNow = marketClock.now();
         recoverStaleClaims(businessNow);
 
-        List<TornStockNoticeAuditDO> sendableNotices = noticeAuditDao.selectSendableNotices();
+        List<TornStockNoticeAuditDO> sendableNotices = noticeAuditDao.selectSendableNotices(
+                businessNow.minusMinutes(StockNoticeSendRecorder.RETRY_INTERVAL_MINUTES));
         if (CollectionUtils.isEmpty(sendableNotices)) {
             log.debug("股票通知发送-无可发送通知");
             return;

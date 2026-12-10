@@ -126,3 +126,5 @@ databaseChangeLog:
       file: db/changelog/1.0.1-2.0.0/1.9.8/oc-slot-benchmark.yaml
   - include:
       file: db/changelog/1.0.1-2.0.0/1.9.9/auction-ongoing.yaml
+  - include:
+      file: db/changelog/1.0.1-2.0.0/1.9.10/stocks-notice-retry-window.yaml

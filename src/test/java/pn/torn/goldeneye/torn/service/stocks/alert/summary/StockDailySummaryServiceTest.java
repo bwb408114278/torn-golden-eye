@@ -45,7 +45,7 @@ import static org.mockito.Mockito.*;
  * </ul>
  *
  * @author Bai
- * @version 1.6.6
+ * @version 1.9.10
  * @since 2026.07.17
  */
 @DisplayName("股票日报测试")
@@ -277,7 +277,8 @@ class StockDailySummaryServiceTest {
             saved.setId(9001L);
             return true;
         });
-        when(noticeDao.claimByIds(anyList(), anyString(), any(LocalDateTime.class))).thenReturn(1);
+        when(noticeDao.claimByIds(anyList(), anyString(), any(LocalDateTime.class),
+                any(LocalDateTime.class))).thenReturn(1);
         when(noticeDao.finalizePayload(any(), any(LocalDateTime.class))).thenReturn(1);
         when(sendService.sendSingleMessageResult(anyString()))
                 .thenReturn(StockNoticeBotSender.SendResult.successful());

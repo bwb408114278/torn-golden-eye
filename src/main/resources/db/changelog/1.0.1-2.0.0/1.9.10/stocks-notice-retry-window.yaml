@@ -1,0 +1,17 @@
+databaseChangeLog:
+  # 通知发送失败重试窗口扩展: 由"总尝试3次"放宽为"失败后每5分钟重发一次,约24小时(288次)兜底"。
+  # 仅扩展既有 torn_stock_notice_audit 的尝试次数上限与列备注,不新增表/消息平台/独立发送服务:
+  #  1) 尝试次数上限由3放宽到288(首次1次 + 自动重发287次,每5分钟一次约24小时兜底);
+  #  2) 达到上限后由既有回写SQL写入 FAILED_FINAL 终态,不再自动重发。
+  - changeSet:
+      id: stock_notice_retry_window_widen
+      author: Bai
+      changes:
+        - sql:
+            sql: "ALTER TABLE torn_stock_notice_audit DROP CONSTRAINT ck_notice_attempt_count"
+        - sql:
+            sql: "ALTER TABLE torn_stock_notice_audit ADD CONSTRAINT ck_notice_attempt_count CHECK (send_attempt_count BETWEEN 0 AND 288)"
+        - setColumnRemarks:
+            tableName: torn_stock_notice_audit
+            columnName: send_attempt_count
+            remarks: "已领取(Bot调用)次数,上限288次(失败后每5分钟重试,约24小时兜底)"

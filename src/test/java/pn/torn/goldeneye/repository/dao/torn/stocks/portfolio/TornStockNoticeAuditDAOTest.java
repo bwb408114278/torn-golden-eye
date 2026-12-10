@@ -17,10 +17,11 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.Mockito.*;
 
 /**
- * 股票通知审计DAO测试,覆盖批量状态更新、领取、租约恢复与α换仓组级回写的空入参保护与透传。
+ * 股票通知审计DAO测试,覆盖批量状态更新、领取(含重发冷却上界)、租约恢复与α换仓组级回写的
+ * 空入参保护与透传。
  *
  * @author Bai
- * @version 1.6.1
+ * @version 1.9.10
  * @since 2026.07.28
  */
 @DisplayName("股票通知审计DAO测试")
@@ -39,6 +40,10 @@ class TornStockNoticeAuditDAOTest {
      * 测试用统一业务时间。
      */
     private static final LocalDateTime BUSINESS_NOW = LocalDateTime.of(2026, 9, 13, 11, 0);
+    /**
+     * 测试用可重发时间上界(统一业务时间减5分钟)。
+     */
+    private static final LocalDateTime RETRY_BEFORE = BUSINESS_NOW.minusMinutes(5);
 
     @Mock
     private TornStockNoticeAuditMapper mapper;
@@ -74,19 +79,23 @@ class TornStockNoticeAuditDAOTest {
     }
 
     @Test
-    @DisplayName("领取通知_空列表或空领取标识不调用Mapper")
+    @DisplayName("领取通知_空列表或空领取标识或空重发上界不调用Mapper")
     void claimByIds_emptyInput_returnsZeroWithoutMapperCall() {
-        assertEquals(0, dao.claimByIds(List.of(), CLAIM_TOKEN, BUSINESS_NOW));
-        assertEquals(0, dao.claimByIds(List.of(1L), null, BUSINESS_NOW));
-        verify(mapper, never()).claimByIds(any(), any(), any());
+        assertEquals(0, dao.claimByIds(List.of(), CLAIM_TOKEN, BUSINESS_NOW, RETRY_BEFORE));
+        assertEquals(0, dao.claimByIds(List.of(1L), null, BUSINESS_NOW, RETRY_BEFORE));
+        assertEquals(0, dao.claimByIds(List.of(1L), CLAIM_TOKEN, BUSINESS_NOW, null),
+                "缺少可重发时间上界时不得放开领取,必须返回0");
+        verify(mapper, never()).claimByIds(any(), any(), any(), any());
     }
 
     @Test
-    @DisplayName("关联组领取_空关联标识或空领取标识不调用Mapper")
+    @DisplayName("关联组领取_空关联标识或空领取标识或空重发上界不调用Mapper")
     void claimByRebalanceAssociationId_blankInput_returnsZeroWithoutMapperCall() {
-        assertEquals(0, dao.claimByRebalanceAssociationId(null, CLAIM_TOKEN, BUSINESS_NOW));
-        assertEquals(0, dao.claimByRebalanceAssociationId(ASSOCIATION_ID, " ", BUSINESS_NOW));
-        verify(mapper, never()).claimByRebalanceAssociationId(any(), any(), any());
+        assertEquals(0, dao.claimByRebalanceAssociationId(null, CLAIM_TOKEN, BUSINESS_NOW, RETRY_BEFORE));
+        assertEquals(0, dao.claimByRebalanceAssociationId(ASSOCIATION_ID, " ", BUSINESS_NOW, RETRY_BEFORE));
+        assertEquals(0, dao.claimByRebalanceAssociationId(ASSOCIATION_ID, CLAIM_TOKEN, BUSINESS_NOW, null),
+                "缺少可重发时间上界时组级领取必须返回0");
+        verify(mapper, never()).claimByRebalanceAssociationId(any(), any(), any(), any());
     }
 
     @Test
@@ -148,10 +157,10 @@ class TornStockNoticeAuditDAOTest {
     @Test
     @DisplayName("领取通知_非空列表委托Mapper并返回领取行数")
     void claimByIds_nonEmptyNoticeIds_delegatesAndReturnsAffectedRows() {
-        when(mapper.claimByIds(List.of(1L, 2L), CLAIM_TOKEN, BUSINESS_NOW)).thenReturn(2);
+        when(mapper.claimByIds(List.of(1L, 2L), CLAIM_TOKEN, BUSINESS_NOW, RETRY_BEFORE)).thenReturn(2);
 
-        assertEquals(2, dao.claimByIds(List.of(1L, 2L), CLAIM_TOKEN, BUSINESS_NOW));
-        verify(mapper).claimByIds(List.of(1L, 2L), CLAIM_TOKEN, BUSINESS_NOW);
+        assertEquals(2, dao.claimByIds(List.of(1L, 2L), CLAIM_TOKEN, BUSINESS_NOW, RETRY_BEFORE));
+        verify(mapper).claimByIds(List.of(1L, 2L), CLAIM_TOKEN, BUSINESS_NOW, RETRY_BEFORE);
     }
 
     @Test
@@ -178,12 +187,19 @@ class TornStockNoticeAuditDAOTest {
     }
 
     @Test
-    @DisplayName("查询可发送通知_委托Mapper")
+    @DisplayName("查询可发送通知_委托Mapper并传入重发上界")
     void selectSendableNotices_delegatesToMapper() {
-        when(mapper.selectSendableNotices()).thenReturn(List.of());
+        when(mapper.selectSendableNotices(RETRY_BEFORE)).thenReturn(List.of());
 
-        assertTrue(dao.selectSendableNotices().isEmpty());
-        verify(mapper).selectSendableNotices();
+        assertTrue(dao.selectSendableNotices(RETRY_BEFORE).isEmpty());
+        verify(mapper).selectSendableNotices(RETRY_BEFORE);
+    }
+
+    @Test
+    @DisplayName("查询可发送通知_空重发上界返回空且不调用Mapper")
+    void selectSendableNotices_nullRetryBefore_returnsEmptyWithoutMapperCall() {
+        assertTrue(dao.selectSendableNotices(null).isEmpty());
+        verify(mapper, never()).selectSendableNotices(any());
     }
 
     @Test
