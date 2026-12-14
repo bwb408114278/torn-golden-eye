@@ -90,11 +90,12 @@ services:
 
   golden-eye:
     container_name: golden-eye
-    image: golden-eye:1.9.1
+    image: golden-eye:1.9.11
     ports:
       - 10779:18180
     volumes:
       - ${GOLDENEYE_DIR}/logs:/app/golden-eye/logs
+      - ${GOLDENEYE_DIR}/valuation:/app/golden-eye/valuation:ro
     networks:
       - golden-eye-net
     environment:

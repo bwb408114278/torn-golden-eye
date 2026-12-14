@@ -1,10 +1,12 @@
 package pn.torn.goldeneye.torn.service.auction.valuation;
 
-import lombok.Getter;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;
+import org.springframework.util.StringUtils;
+import pn.torn.goldeneye.base.cache.DataCacheManager;
 import pn.torn.goldeneye.base.exception.BizException;
+import pn.torn.goldeneye.configuration.property.ProjectProperty;
 import pn.torn.goldeneye.torn.model.torn.auction.valuation.WeaponValuationModel;
 import pn.torn.goldeneye.torn.model.torn.auction.valuation.WeaponValuationModel.DoublePair;
 import pn.torn.goldeneye.torn.model.torn.auction.valuation.WeaponValuationModel.TtkEffectCoef;
@@ -14,27 +16,37 @@ import pn.torn.goldeneye.utils.JsonUtils;
 import java.io.IOException;
 import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.*;
+import java.util.concurrent.atomic.AtomicReference;
 import java.util.regex.Pattern;
 
 /**
  * 武器估值模型加载器
  *
+ * <p>优先从外部挂载目录读取 {@code valuation-manifest.json} 与对应模型文件，未配置或外部文件不存在时自动回退至
+ * classpath 内置模型；实现 {@link DataCacheManager}，支持通过 {@code g#刷新缓存} 无锁原子热切换纯参数模型。</p>
+ *
  * @author Bai
- * @version 1.9.10
+ * @version 1.9.11
  * @since 2026.12.08
  */
 @Slf4j
 @Component
-public class WeaponValuationModelLoader {
+public class WeaponValuationModelLoader implements DataCacheManager {
     /**
-     * manifest 的 classpath 路径
+     * manifest 文件名
      */
-    private static final String MANIFEST_PATH = "auction/valuation/valuation-manifest.json";
+    private static final String MANIFEST_FILE_NAME = "valuation-manifest.json";
     /**
      * 模型 JSON 所在的 classpath 目录
      */
     private static final String MODEL_DIR = "auction/valuation/";
+    /**
+     * manifest 的 classpath 路径
+     */
+    private static final String MANIFEST_PATH = MODEL_DIR + MANIFEST_FILE_NAME;
     /**
      * 支持的模型结构版本
      */
@@ -47,15 +59,26 @@ public class WeaponValuationModelLoader {
      * 档位区间的固定键顺序，与 JS 版的区间判定顺序一致
      */
     private static final List<String> TIER_KEYS = List.of("red", "orange", "yellow");
-    @Getter
-    private final Optional<WeaponValuationModel> model;
+
+    private final ClassLoader classLoader;
+    private final Path externalDir;
+    private final AtomicReference<Optional<WeaponValuationModel>> modelRef = new AtomicReference<>(Optional.empty());
 
     /**
-     * 生产构造器，从当前类加载器的 classpath 一次性加载并发布深度不可变模型
+     * 生产构造器，优先从外部挂载目录加载模型并回退 classpath 内置模型
+     *
+     * @param projectProperty 项目属性配置
      */
     @Autowired
+    public WeaponValuationModelLoader(ProjectProperty projectProperty) {
+        this(WeaponValuationModelLoader.class.getClassLoader(), resolveExternalDir(projectProperty));
+    }
+
+    /**
+     * 仅从 classpath 加载的无参构造器，供无外部目录场景与单测复用
+     */
     public WeaponValuationModelLoader() {
-        this(WeaponValuationModelLoader.class.getClassLoader());
+        this(WeaponValuationModelLoader.class.getClassLoader(), null);
     }
 
     /**
@@ -64,45 +87,164 @@ public class WeaponValuationModelLoader {
      * @param classLoader 模型资源所在的 classpath 加载器
      */
     WeaponValuationModelLoader(ClassLoader classLoader) {
-        this.model = load(classLoader);
+        this(classLoader, null);
     }
 
     /**
-     * 加载并校验模型，失败时降级为空模型
+     * 可同时注入 classpath 与外部目录的构造器，供热加载与外部覆盖单测使用
      *
      * @param classLoader 模型资源所在的 classpath 加载器
-     * @return 模型
+     * @param externalDir 外部模型目录，可为 null
      */
-    private Optional<WeaponValuationModel> load(ClassLoader classLoader) {
+    WeaponValuationModelLoader(ClassLoader classLoader, Path externalDir) {
+        this.classLoader = classLoader;
+        this.externalDir = externalDir;
+        reloadModel(false);
+    }
+
+    /**
+     * 获取当前生效的深度不可变武器估值模型
+     *
+     * @return 当前模型，不可用时返回空
+     */
+    public Optional<WeaponValuationModel> getModel() {
+        return modelRef.get();
+    }
+
+    @Override
+    public void warmUpCache() {
+        if (modelRef.get().isEmpty()) {
+            reloadModel(false);
+        }
+    }
+
+    @Override
+    public void refreshCache() {
+        reloadModel(true);
+    }
+
+    /**
+     * 解析配置中的外部模型目录路径
+     *
+     * @param projectProperty 项目属性配置
+     * @return 外部目录路径，未配置时返回 null
+     */
+    private static Path resolveExternalDir(ProjectProperty projectProperty) {
+        if (projectProperty == null || !StringUtils.hasText(projectProperty.getValuationDir())) {
+            return null;
+        }
+        return Path.of(projectProperty.getValuationDir().trim());
+    }
+
+    /**
+     * 按“外部目录优先、classpath 兜底”策略重新加载模型；热刷新失败时保留当前有效模型
+     *
+     * @param keepExistingOnFailure true 表示刷新场景，外部加载失败时保留旧模型不降级
+     */
+    private void reloadModel(boolean keepExistingOnFailure) {
+        if (hasExternalManifest()) {
+            Optional<WeaponValuationModel> external = loadFromExternal();
+            if (external.isPresent()) {
+                modelRef.set(external);
+                return;
+            }
+            if (keepExistingOnFailure && modelRef.get().isPresent()) {
+                log.warn("外部目录武器估值模型刷新失败，继续保留当前内存模型[sourceHash={}]",
+                        modelRef.get().orElseThrow().sourceHash());
+                return;
+            }
+            log.warn("外部目录武器估值模型加载失败，尝试回退内置 classpath 模型");
+        }
+        Optional<WeaponValuationModel> bundled = loadFromClasspath();
+        if (bundled.isPresent() || !keepExistingOnFailure) {
+            modelRef.set(bundled);
+        }
+    }
+
+    /**
+     * 判断外部模型目录中是否存在 manifest 文件
+     *
+     * @return 存在常规 manifest 文件时返回 true
+     */
+    private boolean hasExternalManifest() {
+        return externalDir != null && Files.isRegularFile(externalDir.resolve(MANIFEST_FILE_NAME));
+    }
+
+    /**
+     * 从外部挂载目录加载并校验模型
+     *
+     * @return 加载成功返回模型，失败返回空
+     */
+    private Optional<WeaponValuationModel> loadFromExternal() {
         try {
-            return Optional.of(loadRequired(classLoader));
+            Path normalizedDir = externalDir.toAbsolutePath().normalize();
+            ManifestDTO manifest = readExternalJson(normalizedDir, MANIFEST_FILE_NAME, ManifestDTO.class,
+                    "manifest-missing");
+            String fileName = validateManifest(manifest);
+            ModelFileDTO dto = readExternalJson(normalizedDir, fileName, ModelFileDTO.class, "model-missing");
+            WeaponValuationModel loaded = build(dto);
+            log.info("武器估值模型已从外部目录加载[file={}, baselineDate={}, sourceHash={}]",
+                    fileName, loaded.baselineDate(), loaded.sourceHash());
+            return Optional.of(loaded);
         } catch (ModelRejectedException ex) {
-            log.warn("武器估值模型校验失败[{}], 估值能力降级为不可用", ex.getReason());
+            log.warn("外部武器估值模型校验失败[{}]", ex.getReason());
             return Optional.empty();
         } catch (IOException | BizException ex) {
-            log.warn("武器估值模型读取失败, 估值能力降级为不可用: {}", ex.getMessage());
+            log.warn("外部武器估值模型读取失败: {}", extractErrorMessage(ex));
             return Optional.empty();
         }
     }
 
     /**
-     * 按 manifest 指向加载模型文件
+     * 从 classpath 内置资源加载并校验模型，失败时降级为空模型
      *
-     * @param classLoader 模型资源所在的 classpath 加载器
-     * @return 校验后的不可变模型
+     * @return 模型
+     */
+    private Optional<WeaponValuationModel> loadFromClasspath() {
+        try {
+            ManifestDTO manifest = readClasspathJson(MANIFEST_PATH, ManifestDTO.class, "manifest-missing");
+            String fileName = validateManifest(manifest);
+            ModelFileDTO dto = readClasspathJson(MODEL_DIR + fileName, ModelFileDTO.class, "model-missing");
+            WeaponValuationModel loaded = build(dto);
+            log.info("武器估值模型已从内置资源加载[file={}, baselineDate={}, sourceHash={}]",
+                    fileName, loaded.baselineDate(), loaded.sourceHash());
+            return Optional.of(loaded);
+        } catch (ModelRejectedException ex) {
+            log.warn("武器估值模型校验失败[{}], 估值能力降级为不可用", ex.getReason());
+            return Optional.empty();
+        } catch (IOException | BizException ex) {
+            log.warn("武器估值模型读取失败, 估值能力降级为不可用: {}", extractErrorMessage(ex));
+            return Optional.empty();
+        }
+    }
+
+    /**
+     * 读取并解析外部目录中的 JSON 文件（带目录边界校验）
+     *
+     * @param normalizedDir 已规范化的外部目录
+     * @param fileName      目标文件名
+     * @param type          反序列化目标类型
+     * @param missingReason 资源缺失时使用的拒绝原因
+     * @param <T>           反序列化目标类型
+     * @return 反序列化结果
      * @throws IOException 资源读取或 JSON 解析失败
      */
-    private WeaponValuationModel loadRequired(ClassLoader classLoader) throws IOException {
-        ManifestDTO manifest = readJson(classLoader, MANIFEST_PATH, ManifestDTO.class, "manifest-missing");
-        String fileName = validateManifest(manifest);
-        ModelFileDTO dto = readJson(classLoader, MODEL_DIR + fileName, ModelFileDTO.class, "model-missing");
-        return build(dto);
+    private <T> T readExternalJson(Path normalizedDir, String fileName, Class<T> type, String missingReason)
+            throws IOException {
+        Path target = normalizedDir.resolve(fileName).normalize();
+        if (!target.startsWith(normalizedDir)) {
+            throw invalid();
+        }
+        if (!Files.isRegularFile(target)) {
+            throw new ModelRejectedException(missingReason);
+        }
+        String json = Files.readString(target, StandardCharsets.UTF_8);
+        return JsonUtils.jsonToObj(json, type);
     }
 
     /**
      * 读取并解析 classpath JSON
      *
-     * @param classLoader   模型资源所在的 classpath 加载器
      * @param path          classpath 路径
      * @param type          反序列化目标类型
      * @param missingReason 资源缺失时使用的拒绝原因
@@ -110,8 +252,7 @@ public class WeaponValuationModelLoader {
      * @return 反序列化结果
      * @throws IOException 资源读取或 JSON 解析失败
      */
-    private <T> T readJson(ClassLoader classLoader, String path, Class<T> type, String missingReason)
-            throws IOException {
+    private <T> T readClasspathJson(String path, Class<T> type, String missingReason) throws IOException {
         try (InputStream stream = classLoader.getResourceAsStream(path)) {
             if (stream == null) {
                 throw new ModelRejectedException(missingReason);
@@ -119,6 +260,19 @@ public class WeaponValuationModelLoader {
             String json = new String(stream.readAllBytes(), StandardCharsets.UTF_8);
             return JsonUtils.jsonToObj(json, type);
         }
+    }
+
+    /**
+     * 提取可读错误消息（兼容 {@link BizException} 自定义 msg 字段）
+     *
+     * @param ex 异常对象
+     * @return 错误消息
+     */
+    private static String extractErrorMessage(Exception ex) {
+        if (ex instanceof BizException bizException) {
+            return bizException.getMsg();
+        }
+        return ex.getMessage();
     }
 
     /**

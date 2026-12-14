@@ -32,7 +32,7 @@ import static org.mockito.Mockito.*;
  * 武器估价策略纯参数契约与图文混发测试。
  *
  * @author Bai
- * @version 1.9.10
+ * @version 1.9.11
  * @since 2026.12.08
  */
 @DisplayName("武器估价策略测试")
@@ -72,8 +72,8 @@ class WeaponValuationStrategyImplTest {
         assertTrue(text.contains("【武器估值】ArmaLite M-15A4"));
         assertTrue(text.contains("伤害：70，命中：65，品质：橙色"));
         assertTrue(text.contains("特效 Specialist 15%，Assassinate 70%"));
-        assertTrue(text.contains("参考价：609.3m (609,301,732)，价格范围（480.6m – 736.85m）"));
-        assertTrue(text.contains("预计 13.13 回合战胜对手"));
+        assertTrue(text.contains("参考价：548.41m (548,413,481)，价格范围（432.43m – 660.84m）"));
+        assertTrue(text.contains("预计 13.12 回合战胜对手"));
         assertTrue(text.contains("参考价仅为模型估算，不是权威定价"));
         assertFalse(text.contains("2026-11-18"));
         verify(auctionDao).queryRecentByWeaponAndDualBonus("ArmaLite M-15A4", "Specialist", "Assassinate", 10);

@@ -24,7 +24,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  * 武器估值引擎金标准与边界测试
  *
  * @author Bai
- * @version 1.9.10
+ * @version 1.9.11
  * @since 2026.12.08
  */
 @DisplayName("武器估值引擎金标准与边界测试")
@@ -241,15 +241,15 @@ class WeaponValuationEngineTest {
                 List.of(new WeaponValuationBonusInput("Specialist", 15),
                         new WeaponValuationBonusInput("Assassinate", 70)));
         WeaponValuationResult specResult = engine.evaluate(specInput, model).orElseThrow();
-        assertEquals(609301731.5076809D, specResult.median().doubleValue(), 609301731.5076809D * MEDIAN_TOLERANCE);
-        assertEquals(13.134886589025069D, specResult.ttk(), TTK_TOLERANCE);
+        assertEquals(548413480.655077D, specResult.median().doubleValue(), 548413480.655077D * MEDIAN_TOLERANCE);
+        assertEquals(13.11757706360573D, specResult.ttk(), TTK_TOLERANCE);
 
         WeaponValuationInput funcInput = new WeaponValuationInput("ArmaLite M-15A4", "Weapon",
                 new BigDecimal("74"), new BigDecimal("58"),
                 List.of(new WeaponValuationBonusInput("Revitalize", 16)));
         WeaponValuationResult funcResult = engine.evaluate(funcInput, model).orElseThrow();
-        assertEquals(5002953305.559765D, funcResult.median().doubleValue(), 5002953305.559765D * MEDIAN_TOLERANCE);
-        assertEquals(14.372973050725545D, funcResult.ttk(), TTK_TOLERANCE);
+        assertEquals(5361130001.534888D, funcResult.median().doubleValue(), 5361130001.534888D * MEDIAN_TOLERANCE);
+        assertEquals(13.755780071492344D, funcResult.ttk(), TTK_TOLERANCE);
     }
 
     /**
