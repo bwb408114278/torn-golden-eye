@@ -5,10 +5,14 @@ import lombok.AccessLevel;
 import lombok.NoArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import pn.torn.goldeneye.repository.model.torn.stocks.portfolio.TornStockNoticeAuditDO;
+import pn.torn.goldeneye.torn.service.stocks.alert.notice.mention.StockNoticeDeliverySnapshot;
 import pn.torn.goldeneye.utils.JsonUtils;
 
 import java.time.LocalDateTime;
 import java.time.format.DateTimeParseException;
+import java.util.LinkedHashSet;
+import java.util.List;
+import java.util.Set;
 
 /**
  * 股票通知载荷读取工具 - 统一从通知审计payload快照读取冻结文本、冻结时间与业务字段。
@@ -21,7 +25,7 @@ import java.time.format.DateTimeParseException;
  * 由调用方决定fail-closed还是重新冻结。
  *
  * @author Bai
- * @version 1.6.1
+ * @version 1.10.0
  * @since 2026.09.12
  */
 @Slf4j
@@ -35,6 +39,10 @@ public final class StockNoticePayloadReader {
      * 冻结时间字段名。
      */
     private static final String FIELD_FROZEN_AT = "frozenAt";
+    /**
+     * 冻结被@QQ号列表字段名。
+     */
+    private static final String FIELD_AT_QQ_IDS = "atQqIds";
 
     /**
      * 判断通知是否已完成首次payload冻结。
@@ -92,6 +100,55 @@ public final class StockNoticePayloadReader {
             log.error("股票通知payload-冻结时间无法解析: frozenAt={}", frozenAtText);
             return null;
         }
+    }
+
+    /**
+     * 读取通知载荷中冻结的被@QQ号列表。
+     * <p>
+     * 字段缺失(null、空文本或旧纯文本通知没有该字段)返回空表;字段存在时必须是整数数组,
+     * 含非整数元素属于不可解释载荷,抛出 {@link IllegalStateException} 由调用方fail-closed。
+     * 返回列表过滤非正数、去重保序且不可变。
+     *
+     * @param payloadSnapshot 通知载荷JSON
+     * @return 冻结的被@QQ号列表;字段缺失时返回空表
+     * @throws IllegalStateException atQqIds存在但不是整数数组时抛出
+     */
+    public static List<Long> readAtQqIds(String payloadSnapshot) {
+        JsonNode node = readNode(payloadSnapshot, FIELD_AT_QQ_IDS);
+        if (node == null) {
+            return List.of();
+        }
+        if (!node.isArray()) {
+            log.error("股票通知payload-atQqIds不是数组,拒绝读取");
+            throw new IllegalStateException("通知payload-atQqIds不是整数数组");
+        }
+        Set<Long> qqIds = new LinkedHashSet<>();
+        for (JsonNode item : node) {
+            if (item == null || !item.isIntegralNumber() || !item.canConvertToLong()) {
+                log.error("股票通知payload-atQqIds包含非整数元素,拒绝读取");
+                throw new IllegalStateException("通知payload-atQqIds包含非整数元素");
+            }
+            long qqId = item.longValue();
+            if (qqId > 0) {
+                qqIds.add(qqId);
+            }
+        }
+        return List.copyOf(qqIds);
+    }
+
+    /**
+     * 读取通知载荷中冻结的投递快照(正文与被@QQ号列表)。
+     * <p>
+     * 只读取冻结字段,不重新查询订阅关系;正文缺失时为null,由调用方判定不可发送。
+     *
+     * @param payloadSnapshot 通知载荷JSON
+     * @return 冻结投递快照;atQqIds缺失时为空表,正文缺失时messageText为null
+     * @throws IllegalStateException atQqIds存在但不是整数数组时抛出
+     */
+    public static StockNoticeDeliverySnapshot readDeliverySnapshot(String payloadSnapshot) {
+        String messageText = readText(payloadSnapshot, FIELD_MESSAGE_TEXT);
+        List<Long> atQqIds = readAtQqIds(payloadSnapshot);
+        return new StockNoticeDeliverySnapshot(messageText, atQqIds);
     }
 
     /**

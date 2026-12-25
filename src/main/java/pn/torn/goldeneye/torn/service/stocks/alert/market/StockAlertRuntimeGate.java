@@ -10,6 +10,7 @@ import pn.torn.goldeneye.repository.dao.torn.stocks.portfolio.TornStockVirtualBa
 import pn.torn.goldeneye.torn.manager.setting.SysSettingManager;
 import pn.torn.goldeneye.torn.service.stocks.alert.alpha.market.StockAlphaReadinessGate;
 import pn.torn.goldeneye.torn.service.stocks.alert.alpha.track.StockAlphaTrackRegistry;
+import pn.torn.goldeneye.torn.service.stocks.alert.beta.config.StockBetaRuntimeGate;
 
 /**
  * 股票提醒运行时门禁 - 统一计算轮次构建、存量管理、正式新买入、α影子运行与通知投递判定
@@ -27,11 +28,12 @@ import pn.torn.goldeneye.torn.service.stocks.alert.alpha.track.StockAlphaTrackRe
  *       数据义务,使影子轨道能够从自己的相位起算点开始观察,同时不触真钱、不投递任何通知。
  *       该开关的唯一判定宿主为{@link StockAlphaTrackRegistry#isShadowEnabled()},本类不自行读取该开关;</li>
  *   <li>规则模式 OFF 只禁止买入研究事件与正式接纳,不阻断存量批次管理;</li>
+ *   <li>β策略总开关开启时即使α全部退役且无活跃持仓,仍持续构建15分钟轮次以支撑β整点决策与执行;</li>
  *   <li>历史PENDING通知投递独立于轮次开关,由正式消息开关单独决定。</li>
  * </ul>
  *
  * @author Bai
- * @version 1.6.5
+ * @version 1.10.0
  * @since 2026.08.02
  */
 @Slf4j
@@ -49,6 +51,7 @@ public class StockAlertRuntimeGate {
     private final TornStockNoticeAuditDAO noticeAuditDao;
     private final StockAlphaReadinessGate alphaReadinessGate;
     private final StockAlphaTrackRegistry trackRegistry;
+    private final StockBetaRuntimeGate betaRuntimeGate;
 
     /**
      * 计算当前运行时判定结果。
@@ -62,13 +65,14 @@ public class StockAlertRuntimeGate {
         boolean newEntryEnabled = isEnabled(SettingConstants.KEY_VIP_STOCK_NEW_ENTRY_ENABLED);
         boolean formalNoticeEnabled = isEnabled(SettingConstants.KEY_VIP_STOCK_FORMAL_NOTICE_ENABLED);
         boolean allowAlphaShadow = trackRegistry.isShadowEnabled();
+        boolean betaEnabled = betaRuntimeGate.isBetaEnabled();
         StockRuleModeEnum ruleMode = StockRuleModeEnum.resolve(
                 sysSettingManager.getSettingValue(SettingConstants.KEY_VIP_STOCK_RULE_MODE));
 
         boolean existsActiveBatches = virtualBatchDao.existsActiveBatches();
         boolean existsPendingNotices = noticeAuditDao.existsSendableNotices();
 
-        boolean shouldBuildRounds = alertEnabled || existsActiveBatches || allowAlphaShadow;
+        boolean shouldBuildRounds = alertEnabled || existsActiveBatches || allowAlphaShadow || betaEnabled;
         // 正式新入场是"总开关 ∧ 新入场开关 ∧ 规则模式为FORMAL ∧ Alpha readiness"的合取:
         // SHADOW/PROVISIONAL 没有独立的小规模资金、槽位和消息契约,不得借用VIP_ALPHA的10B、100%正式语义。
         boolean allowNewEntry = alertEnabled && newEntryEnabled
@@ -78,10 +82,10 @@ public class StockAlertRuntimeGate {
         RuntimeDecision decision = new RuntimeDecision(
                 shouldBuildRounds, allowNewEntry, allowAlphaShadow,
                 shouldSendPendingNotices, ruleMode, existsActiveBatches);
-        log.debug("股票提醒运行时门禁判定: alertEnabled={}, newEntryEnabled={}, alphaShadowEnabled={}, ruleMode={}, "
-                        + "existsActiveBatches={}, existsPendingNotices={}, "
+        log.debug("股票提醒运行时门禁判定: alertEnabled={}, newEntryEnabled={}, alphaShadowEnabled={}, betaEnabled={}, "
+                        + "ruleMode={}, existsActiveBatches={}, existsPendingNotices={}, "
                         + "shouldBuildRounds={}, allowNewEntry={}, allowAlphaShadow={}, shouldSendPendingNotices={}",
-                alertEnabled, newEntryEnabled, allowAlphaShadow, ruleMode.getCode(), existsActiveBatches,
+                alertEnabled, newEntryEnabled, allowAlphaShadow, betaEnabled, ruleMode.getCode(), existsActiveBatches,
                 existsPendingNotices, decision.shouldBuildRounds(),
                 decision.allowNewEntry(), decision.allowAlphaShadow(), decision.shouldSendPendingNotices());
         return decision;

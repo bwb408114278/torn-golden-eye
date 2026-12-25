@@ -7,6 +7,7 @@ import org.springframework.util.CollectionUtils;
 import pn.torn.goldeneye.constants.torn.enums.stocks.portfolio.StockNoticeRebalanceGroupStatusEnum;
 import pn.torn.goldeneye.repository.dao.torn.stocks.portfolio.TornStockNoticeAuditDAO;
 import pn.torn.goldeneye.repository.model.torn.stocks.portfolio.TornStockNoticeAuditDO;
+import pn.torn.goldeneye.torn.service.stocks.alert.notice.mention.StockNoticeDeliverySnapshot;
 import pn.torn.goldeneye.torn.service.stocks.alert.notice.rebalance.RebalanceGroupWriteResult;
 
 import java.time.LocalDateTime;
@@ -36,7 +37,7 @@ import java.util.UUID;
  * 也不允许同一流程出现两个不同瞬间的业务时间。
  *
  * @author Bai
- * @version 1.9.10
+ * @version 1.10.0
  * @since 2026.09.12
  */
 @Slf4j
@@ -178,6 +179,56 @@ public class StockNoticeSendRecorder {
                                  LocalDateTime frozenAt,
                                  String claimToken,
                                  LocalDateTime businessNow) {
+        return doFreezePayload(noticeById, noticeIds, claimToken, businessNow,
+                originalPayload -> StockNoticePayloadCanonicalizer.mergeAndCanonicalize(
+                        originalPayload, messageText, frozenAt));
+    }
+
+    /**
+     * 在发送前逐条冻结最终消息载荷与冻结投递快照(正文 + @QQ号列表)。
+     * <p>
+     * 与纯文本重载共用同一冻结核心:复制创建时业务payload全部字段,额外显式写入冻结的
+     * {@code atQqIds}整数数组,规范化后计算哈希;冻结UPDATE行数必须等于通知数,否则返回false
+     * 并由调用方停止发送。自动重发复用首次冻结的正文与@名单,不得重新查询订阅关系。
+     *
+     * @param noticeById  通知ID索引
+     * @param noticeIds   待冻结的通知ID列表
+     * @param delivery    冻结投递快照(正文与归一化@QQ号列表)
+     * @param frozenAt    首次冻结时间
+     * @param claimToken  本次领取标识
+     * @param businessNow 本次发送编排的统一业务时间
+     * @return 冻结成功(更新行数等于通知数)返回true;投递快照为空或更新行数不符返回false
+     */
+    public boolean freezePayload(Map<Long, TornStockNoticeAuditDO> noticeById,
+                                 List<Long> noticeIds,
+                                 StockNoticeDeliverySnapshot delivery,
+                                 LocalDateTime frozenAt,
+                                 String claimToken,
+                                 LocalDateTime businessNow) {
+        if (delivery == null) {
+            log.error("股票通知发送-冻结投递快照为空,无法冻结payload");
+            return false;
+        }
+        return doFreezePayload(noticeById, noticeIds, claimToken, businessNow,
+                originalPayload -> StockNoticePayloadCanonicalizer.mergeAndCanonicalize(
+                        originalPayload, delivery, frozenAt));
+    }
+
+    /**
+     * 通知最终payload冻结的共用实现:逐条合并、规范化并计算哈希,再以数据库行数校验完整性。
+     *
+     * @param noticeById  通知ID索引
+     * @param noticeIds   待冻结的通知ID列表
+     * @param claimToken  本次领取标识
+     * @param businessNow 本次发送编排的统一业务时间
+     * @param payloadMerger 单条原始payload的合并策略
+     * @return 冻结成功(更新行数等于通知数)返回true;否则false
+     */
+    private boolean doFreezePayload(Map<Long, TornStockNoticeAuditDO> noticeById,
+                                    List<Long> noticeIds,
+                                    String claimToken,
+                                    LocalDateTime businessNow,
+                                    PayloadMerger payloadMerger) {
         if (CollectionUtils.isEmpty(noticeIds)) {
             return true;
         }
@@ -188,8 +239,7 @@ public class StockNoticeSendRecorder {
                 log.error("股票通知发送-通知不存在,无法冻结payload: noticeId={}", noticeId);
                 return false;
             }
-            String finalPayload = StockNoticePayloadCanonicalizer.mergeAndCanonicalize(
-                    notice.getPayloadSnapshot(), messageText, frozenAt);
+            String finalPayload = payloadMerger.merge(notice.getPayloadSnapshot());
             commands.add(new NoticePayloadFinalizeCommand(
                     noticeId, finalPayload, StockNoticePayloadCanonicalizer.sha256(finalPayload), claimToken));
         }
@@ -485,5 +535,19 @@ public class StockNoticeSendRecorder {
          * @return 实际更新行数
          */
         int execute();
+    }
+
+    /**
+     * 单条通知原始业务payload的合并策略。
+     */
+    @FunctionalInterface
+    private interface PayloadMerger {
+        /**
+         * 将原始业务payload合并为最终冻结payload。
+         *
+         * @param originalPayload 创建时业务payload JSON文本
+         * @return 合并后的规范化payload JSON文本
+         */
+        String merge(String originalPayload);
     }
 }

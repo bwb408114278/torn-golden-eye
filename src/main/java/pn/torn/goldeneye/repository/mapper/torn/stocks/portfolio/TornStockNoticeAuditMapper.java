@@ -24,7 +24,7 @@ import java.util.List;
  * 不再由SQL隐式使用 {@code CURRENT_TIMESTAMP},避免应用、容器与数据库时区不一致。
  *
  * @author Bai
- * @version 1.9.10
+ * @version 1.10.0
  * @since 2026.07.24
  */
 @Mapper
@@ -83,6 +83,20 @@ public interface TornStockNoticeAuditMapper extends BaseMapper<TornStockNoticeAu
     TornStockNoticeAuditDO selectBySummaryDateTypeAndTrack(@Param("summaryDate") LocalDate summaryDate,
                                                            @Param("noticeType") String noticeType,
                                                            @Param("trackCode") String trackCode);
+
+    /**
+     * 按关联批次与通知类型读取唯一通知审计行。
+     * <p>
+     * β建仓/β换仓通知以{@code (batch_id, notice_type)}为幂等键(由唯一索引
+     * {@code uk_stock_notice_audit_batch_type}兜底):轮次重试或进程恢复时先回读既有行,
+     * 已存在则直接跳过,避免重复写入同一条β通知。
+     *
+     * @param batchId    关联批次ID(β建仓/β换仓为新仓批次ID)
+     * @param noticeType 通知类型编码
+     * @return 通知审计行;不存在时返回null
+     */
+    TornStockNoticeAuditDO selectByBatchIdAndType(@Param("batchId") Long batchId,
+                                                  @Param("noticeType") String noticeType);
 
     /**
      * 原子领取一批通知:置为SENDING、写入领取标识与领取时间并累计一次发送尝试。

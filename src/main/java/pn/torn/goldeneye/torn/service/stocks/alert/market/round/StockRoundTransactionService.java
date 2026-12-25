@@ -22,6 +22,13 @@ import pn.torn.goldeneye.torn.service.stocks.alert.alpha.execution.StockAlphaReb
 import pn.torn.goldeneye.torn.service.stocks.alert.alpha.notice.StockAlphaHoldNoticeService;
 import pn.torn.goldeneye.torn.service.stocks.alert.alpha.track.StockAlphaPhaseTrack;
 import pn.torn.goldeneye.torn.service.stocks.alert.alpha.track.StockAlphaTrackRegistry;
+import pn.torn.goldeneye.torn.service.stocks.alert.beta.config.StockBetaRuleDefinition;
+import pn.torn.goldeneye.torn.service.stocks.alert.beta.config.StockBetaRuntimeGate;
+import pn.torn.goldeneye.torn.service.stocks.alert.beta.decision.StockBetaDecisionService;
+import pn.torn.goldeneye.torn.service.stocks.alert.beta.execution.BetaExecutionResult;
+import pn.torn.goldeneye.torn.service.stocks.alert.beta.execution.StockBetaCutoverService;
+import pn.torn.goldeneye.torn.service.stocks.alert.beta.execution.StockBetaExecutionService;
+import pn.torn.goldeneye.torn.service.stocks.alert.beta.notice.StockBetaNoticeService;
 import pn.torn.goldeneye.torn.service.stocks.alert.market.StockMarketClock;
 import pn.torn.goldeneye.torn.service.stocks.alert.market.StockMarketRoundFactory;
 import pn.torn.goldeneye.torn.service.stocks.alert.market.StockMarketRoundLoader.RoundSnapshot;
@@ -53,13 +60,15 @@ import java.util.*;
  *   <li>处理上一轮待买入批次(成交/取消/过期)</li>
  *   <li>处理上一轮待卖出批次(成交并释放槽位)</li>
  *   <li>更新开放批次峰谷、MFE/MAE、回撤,评估退出条件并写入逐轮mark</li>
- *   <li>各α轨道:消费同执行桶的目标变化决策并原子换仓;目标未变化时在同一执行桶写继续持有通知</li>
+ *   <li>各α轨道:消费同执行桶的目标变化决策并原子换仓;目标未变化时在同一执行桶写继续持有通知
+ *       (β启用且到达切流时点或α已退役后跳过全部新α决策与换仓)</li>
+ *   <li>β策略:切流模式/退役后常规模式生成整点决策,并消费本轮到点的β待执行决策(切流首单/建仓/换仓)</li>
  *   <li>为已成交买入/卖出写入PENDING通知审计</li>
  *   <li>批量保存批次、槽位与mark,更新轮次为COMPLETED</li>
  * </ol>
  *
  * @author Bai
- * @version 1.6.6
+ * @version 1.10.0
  * @since 2026.07.25
  */
 @Slf4j
@@ -92,6 +101,11 @@ public class StockRoundTransactionService {
     private final SysSettingManager sysSettingManager;
     private final StockMarketRoundFactory roundFactory;
     private final StockMarketClock marketClock;
+    private final StockBetaRuntimeGate betaRuntimeGate;
+    private final StockBetaDecisionService betaDecisionService;
+    private final StockBetaExecutionService betaExecutionService;
+    private final StockBetaCutoverService betaCutoverService;
+    private final StockBetaNoticeService betaNoticeService;
 
     /**
      * 执行一轮的全部写操作。
@@ -125,8 +139,9 @@ public class StockRoundTransactionService {
         Objects.requireNonNull(snapshot, "轮次快照不能为空");
         Objects.requireNonNull(actualProcessingTime, "实际处理时刻不能为空");
         List<StockAlphaPhaseTrack> tracks = trackRegistry.enabledTracks();
-        log.info("轮次事务开始: roundTime={}, allowNewEntry={}, actualProcessingTime={}, alphaTracks={}",
-                roundTime, allowNewEntry, actualProcessingTime, tracks.size());
+        boolean blockAlpha = betaRuntimeGate.shouldBlockAlpha(roundTime);
+        log.info("轮次事务开始: roundTime={}, allowNewEntry={}, actualProcessingTime={}, alphaTracks={}, blockAlpha={}",
+                roundTime, allowNewEntry, actualProcessingTime, tracks.size(), blockAlpha);
 
         // 步骤1: 创建/锁定轮次记录
         TornStockMarketRoundDO round = lockOrCreateRound(roundTime, snapshot);
@@ -165,7 +180,8 @@ public class StockRoundTransactionService {
         // 各α轨道初始入场: 正式轨道消费FORMAL-only许可,影子轨道由影子开关(轨道注册表)决定
         boolean entryAttempted = false;
         for (StockAlphaPhaseTrack track : tracks) {
-            if (hasAlphaBatch(mergedSnapshot, track) || !isInitialEntryAllowed(track, formalNewEntryAllowed)) {
+            if (blockAlpha || hasAlphaBatch(mergedSnapshot, track)
+                    || !isInitialEntryAllowed(track, formalNewEntryAllowed)) {
                 continue;
             }
             createInitialAlphaEntry(track, roundTime, actualProcessingTime, mergedSnapshot, barByStock);
@@ -187,13 +203,18 @@ public class StockRoundTransactionService {
         List<TornStockBatchMarkDO> marks = batchPathService.updatePathsAndEvaluateExits(
                 mergedSnapshot, barByStock, featureByStock, roundTime);
 
-        // 步骤6: 各α轨道消费同执行桶的目标变化决策并原子换仓
-        for (StockAlphaPhaseTrack track : tracks) {
-            if (!hasAlphaBatch(mergedSnapshot, track)) {
-                continue;
+        // 步骤6: α未退役且未到切流时点时,各α轨道消费同执行桶的目标变化决策并原子换仓
+        if (!blockAlpha) {
+            for (StockAlphaPhaseTrack track : tracks) {
+                if (!hasAlphaBatch(mergedSnapshot, track)) {
+                    continue;
+                }
+                processAlphaRebalance(track, roundTime, actualProcessingTime, mergedSnapshot, barByStock);
             }
-            processAlphaRebalance(track, roundTime, actualProcessingTime, mergedSnapshot, barByStock);
         }
+
+        // 步骤7: β策略决策与到点执行(切流首单/建仓/换仓)
+        processBetaStrategy(roundTime, mergedSnapshot);
 
         // 步骤9: 为已成交的买入/卖出写入PENDING通知审计(不受新入场开关影响)
         noticeAuditWriter.writeNoticeAudits(entryResult.filledBatches(), exitFilledBatches, roundTime);
@@ -207,6 +228,89 @@ public class StockRoundTransactionService {
         log.info("轮次事务完成: roundTime={}, entryFilled={}, entryCancelled={}, exitFilled={}, marks={}",
                 roundTime, entryResult.filledBatches().size(), entryResult.cancelledBatches().size(),
                 exitFilledBatches.size(), marks.size());
+    }
+
+    /**
+     * β策略编排: β启用时先生成整点决策,再消费本轮到点的待执行决策。
+     * <p>
+     * 复杂计算与执行细节留在beta/*服务内,本方法只做轮次级接线:
+     * <ul>
+     *   <li>α未退役且已到切流时点: 仅在切流决策桶(或切流执行桶回补对应决策桶)以cutoverMode评估,
+     *       生成BETA_CUTOVER_ENTRY;</li>
+     *   <li>α已退役: 仅在整点决策桶以常规模式评估,生成后续BETA_SWITCH/BETA_HOLD等决策;</li>
+     *   <li>消费: cutoverService只消费到点BETA_CUTOVER_ENTRY,executionService只消费到点
+     *       BETA_INITIAL_ENTRY/BETA_SWITCH,二者互不干扰。</li>
+     * </ul>
+     *
+     * @param roundTime 本轮桶起点
+     * @param snapshot  当前轮次快照(含本轮全部15分钟bar与已加锁槽位批次实例)
+     */
+    private void processBetaStrategy(LocalDateTime roundTime, RoundSnapshot snapshot) {
+        if (!betaRuntimeGate.isBetaEnabled()) {
+            return;
+        }
+        evaluateBetaDecision(roundTime);
+        BetaExecutionResult cutoverResult = betaCutoverService.execute(roundTime, snapshot);
+        logBetaResult("cutover", cutoverResult);
+        betaNoticeService.recordExecutionNotice(cutoverResult, roundTime);
+        BetaExecutionResult executionResult = betaExecutionService.execute(roundTime, snapshot);
+        logBetaResult("execution", executionResult);
+        betaNoticeService.recordExecutionNotice(executionResult, roundTime);
+    }
+
+    /**
+     * 按α退役状态与切流时点生成β整点决策。
+     *
+     * @param roundTime 本轮桶起点
+     */
+    private void evaluateBetaDecision(LocalDateTime roundTime) {
+        if (betaRuntimeGate.isAlphaRetired()) {
+            if (StockBetaRuleDefinition.isDecisionBar(roundTime)) {
+                betaDecisionService.evaluateAtCheckpoint(roundTime, false);
+            }
+            return;
+        }
+        if (!betaRuntimeGate.shouldRunCutoverDecision(roundTime)) {
+            return;
+        }
+        LocalDateTime decisionBarStart = resolveCutoverDecisionBar(roundTime);
+        if (decisionBarStart != null) {
+            betaDecisionService.evaluateAtCheckpoint(decisionBarStart, true);
+        }
+    }
+
+    /**
+     * 解析切流模式下应评估的决策bar: 决策桶取本轮,执行桶回补上一决策桶(幂等短路),
+     * 其余非整点检查桶不产生新切流决策。
+     *
+     * @param roundTime 本轮桶起点
+     * @return 决策bar起点;非检查/执行桶返回null
+     */
+    private LocalDateTime resolveCutoverDecisionBar(LocalDateTime roundTime) {
+        if (StockBetaRuleDefinition.isDecisionBar(roundTime)) {
+            return roundTime;
+        }
+        if (StockBetaRuleDefinition.isExecutionBar(roundTime)) {
+            return roundTime.minusMinutes(StockBetaRuleDefinition.DECISION_TO_EXECUTION_MINUTES);
+        }
+        return null;
+    }
+
+    /**
+     * 记录β执行结果日志(仅非NONE时输出);通知审计写入由 {@link StockBetaNoticeService} 承担。
+     *
+     * @param stage  执行阶段标识
+     * @param result β执行结果
+     */
+    private void logBetaResult(String stage, BetaExecutionResult result) {
+        if (result == null || result.resultType() == BetaExecutionResult.ResultType.NONE) {
+            return;
+        }
+        log.info("β策略执行结果: stage={}, resultType={}, decisionId={}, newBatchId={}, closedBatchId={}, retired={}",
+                stage, result.resultType(), result.decisionId(),
+                result.newBatch() == null ? null : result.newBatch().getId(),
+                result.closedBatch() == null ? null : result.closedBatch().getId(),
+                result.retiredBatches().size());
     }
 
     /**

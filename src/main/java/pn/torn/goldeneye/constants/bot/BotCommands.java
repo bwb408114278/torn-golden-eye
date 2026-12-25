@@ -7,7 +7,7 @@ import lombok.NoArgsConstructor;
  * Bot指令
  *
  * @author Bai
- * @version 1.9.9
+ * @version 1.10.0
  * @since 2025.08.04
  */
 @NoArgsConstructor(access = AccessLevel.NONE)
@@ -257,6 +257,14 @@ public class BotCommands {
      * Stock分析
      */
     public static final String VIP_STOCK_RECOMMEND = "Stock分析";
+    /**
+     * 股票β策略订阅
+     */
+    public static final String STOCK_BETA_SUBSCRIBE = "Stock订阅";
+    /**
+     * 股票β策略退订
+     */
+    public static final String STOCK_BETA_UNSUBSCRIBE = "Stock退订";
 
     // ====================活跃度热力图====================
     /**

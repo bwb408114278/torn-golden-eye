@@ -1,6 +1,15 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
 <mapper namespace="pn.torn.goldeneye.repository.mapper.torn.stocks.portfolio.TornStockMarketBar15mMapper">
+    <!-- 小时收盘bar三列窄投影构造器映射 -->
+    <resultMap id="StockHourlyClosePointMap" type="pn.torn.goldeneye.repository.model.torn.stocks.StockHourlyClosePoint">
+        <constructor>
+            <arg column="stocks_id" javaType="java.lang.Integer"/>
+            <arg column="bar_start_time" javaType="java.time.LocalDateTime"/>
+            <arg column="last_price" javaType="java.math.BigDecimal"/>
+        </constructor>
+    </resultMap>
+
     <!-- 按bar开始时间和构建版本批量查询全部股票bar -->
     <select id="selectByBarStartTime" resultType="pn.torn.goldeneye.repository.model.torn.stocks.portfolio.TornStockMarketBar15mDO">
         SELECT id, stocks_id, stocks_shortname, bar_start_time, bar_end_time,
@@ -132,6 +141,24 @@
           AND build_version = #{buildVersion}
           AND deleted = 0
         ORDER BY bar_start_time ASC
+    </select>
+
+    <!-- 按股票集合与时间范围查询小时收盘bar的三列窄投影(分钟为45、可用且价格为正) -->
+    <select id="selectHourlyCloseBars" resultMap="StockHourlyClosePointMap">
+        SELECT stocks_id, bar_start_time, last_price
+        FROM torn_stock_market_bar_15m
+        WHERE deleted = 0
+          AND build_version = #{buildVersion}
+          AND stocks_id IN
+          <foreach collection="stocksIds" item="stocksId" open="(" separator="," close=")">
+              #{stocksId}
+          </foreach>
+          AND bar_start_time &gt;= #{startBarStart}
+          AND bar_start_time &lt;= #{endBarStart}
+          AND usable = true
+          AND last_price &gt; 0
+          AND EXTRACT(MINUTE FROM bar_start_time) = 45
+        ORDER BY stocks_id ASC, bar_start_time ASC
     </select>
 
     <!-- 批量按唯一键执行UPSERT -->

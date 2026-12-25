@@ -9,7 +9,7 @@ import java.util.Arrays;
  * 股票槽位状态枚举 - 描述组合槽位的占用情况
  *
  * @author Bai
- * @version 1.2.12
+ * @version 1.10.0
  * @since 2026.07.24
  */
 @Getter
@@ -31,6 +31,10 @@ public enum StockSlotStatusEnum {
      * 数据陈旧占用 - 占用但行情数据过期
      */
     STALE("STALE", "数据陈旧占用"),
+    /**
+     * 已退役 - 策略退役平仓后保留原槽位的最终资金余额,不再参与新批次分配
+     */
+    RETIRED("RETIRED", "已退役"),
     ;
 
     /**

@@ -9,7 +9,7 @@ import java.util.Arrays;
  * 股票通知类型枚举 - 组合事件通知的分类
  *
  * @author Bai
- * @version 1.6.6
+ * @version 1.10.0
  * @since 2026.07.24
  */
 @Getter
@@ -39,6 +39,18 @@ public enum StockNoticeTypeEnum {
      * 阿尔法继续持有通知 - 决策日目标未变化时发出,独立发送且不并入日报
      */
     ALPHA_HOLD("ALPHA_HOLD", "阿尔法继续持有通知"),
+    /**
+     * β建仓提醒 - β策略新建立仓位时触发
+     */
+    BETA_ENTRY("BETA_ENTRY", "β建仓提醒"),
+    /**
+     * β换仓提醒 - β策略执行换仓时触发
+     */
+    BETA_REBALANCE("BETA_REBALANCE", "β换仓提醒"),
+    /**
+     * α退役切换β公告 - α切换至β时发送的自包含公告
+     */
+    BETA_CUTOVER("BETA_CUTOVER", "α退役切换β公告"),
     ;
 
     /**

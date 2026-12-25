@@ -1,5 +1,8 @@
 package pn.torn.goldeneye.torn.service.stocks.alert.notice;
 
+import ch.qos.logback.classic.Logger;
+import ch.qos.logback.classic.spi.ILoggingEvent;
+import ch.qos.logback.core.read.ListAppender;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -7,6 +10,7 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.slf4j.LoggerFactory;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import pn.torn.goldeneye.base.bot.Bot;
@@ -18,6 +22,7 @@ import pn.torn.goldeneye.repository.dao.torn.stocks.portfolio.TornStockVirtualBa
 import pn.torn.goldeneye.repository.model.torn.stocks.portfolio.TornStockNoticeAuditDO;
 import pn.torn.goldeneye.repository.model.torn.stocks.portfolio.TornStockVirtualBatchDO;
 import pn.torn.goldeneye.torn.manager.setting.SysSettingManager;
+import pn.torn.goldeneye.torn.service.stocks.alert.beta.notice.StockBetaNoticeSender;
 import pn.torn.goldeneye.torn.service.stocks.alert.market.StockMarketClock;
 import pn.torn.goldeneye.torn.service.stocks.alert.notice.rebalance.StockRebalanceNoticeSender;
 
@@ -33,7 +38,7 @@ import static org.mockito.Mockito.*;
  * 失败自动重发、统一业务时钟与α换仓关联组原子闭包。
  *
  * @author Bai
- * @version 1.9.10
+ * @version 1.10.0
  * @since 2026.07.28
  */
 @DisplayName("股票通知发送服务测试")
@@ -864,6 +869,122 @@ class StockNoticeSendServiceTest {
         verify(noticeAuditDao, never()).markSendFailedByIds(any(), any(), any(), any());
     }
 
+    @Test
+    @DisplayName("β通知分流_BETA_ENTRY与BETA_REBALANCE与BETA_CUTOVER只走β独立发送链且各自单独领取回写")
+    void sendPendingNotices_betaNotices_dispatchedOnlyToBetaSender() {
+        when(sysSettingManager.getSettingValue(any())).thenReturn("true");
+        TornStockNoticeAuditDO entry = betaNotice(61L, 601L, "BETA_ENTRY", "β建仓正文", "[1001]");
+        TornStockNoticeAuditDO rebalance = betaNotice(62L, 602L, "BETA_REBALANCE", "β换仓正文", "[]");
+        TornStockNoticeAuditDO cutover = betaNotice(63L, null, "BETA_CUTOVER", "β切流公告", "[1001,1002]");
+        when(noticeAuditDao.selectSendableNotices(any())).thenReturn(List.of(entry, rebalance, cutover));
+        when(virtualBatchDao.listByIds(any())).thenReturn(List.of(batch(601L), batch(602L)));
+        when(projectProperty.getVipGroupId()).thenReturn(10001L);
+        when(bot.sendRequest(any(BotHttpReqParam.class), eq(String.class)))
+                .thenReturn(ResponseEntity.ok("{\"status\":\"ok\",\"retcode\":0}"));
+
+        ListAppender<ILoggingEvent> appender = attachSummaryLogAppender();
+        try {
+            service().sendPendingNotices();
+        } finally {
+            detachSummaryLogAppender(appender);
+        }
+
+        assertTrue(latestSummaryMessage(appender).contains("成功=3条, 失败=0条"),
+                "3条β通知发送成功必须全部计入发送汇总日志");
+        verify(bot, times(3)).sendRequest(any(BotHttpReqParam.class), eq(String.class));
+        verify(noticeAuditDao).markSentByIds(eq(List.of(61L)), anyString(), eq(BUSINESS_NOW));
+        verify(noticeAuditDao).markSentByIds(eq(List.of(62L)), anyString(), eq(BUSINESS_NOW));
+        verify(noticeAuditDao).markSentByIds(eq(List.of(63L)), anyString(), eq(BUSINESS_NOW));
+        verify(noticeAuditDao, never()).markFinalByIds(any(), anyString(), any(LocalDateTime.class));
+        verify(composeService, never()).composeAndMergeNotices(any(), any());
+        verify(noticeAuditDao, never()).claimByRebalanceAssociationId(anyString(), anyString(),
+                any(LocalDateTime.class), any(LocalDateTime.class));
+        verify(noticeAuditDao, never()).finalizePayload(any(), any(LocalDateTime.class));
+    }
+
+    @Test
+    @DisplayName("β通知与普通通知混合_β成功失败条数均计入最终汇总日志")
+    void sendPendingNotices_betaMixedWithNormal_logsTotalSuccessAndFailureCounts() {
+        when(sysSettingManager.getSettingValue(any())).thenReturn("true");
+        TornStockNoticeAuditDO betaSuccess = betaNotice(71L, 701L, "BETA_ENTRY", "β建仓正文", "[]");
+        TornStockNoticeAuditDO betaBlankText = betaNotice(72L, null, "BETA_CUTOVER", " ", "[]");
+        TornStockNoticeAuditDO normal = notice(73L, 703L);
+        when(noticeAuditDao.selectSendableNotices(any())).thenReturn(List.of(betaSuccess, betaBlankText, normal));
+        when(virtualBatchDao.listByIds(any())).thenReturn(List.of(batch(701L), batch(703L)));
+        when(composeService.composeAndMergeNotices(any(), any()))
+                .thenReturn(List.of(new StockNoticeComposeService.ComposedMessage(List.of(73L), "普通通知")));
+        when(noticeAuditDao.finalizePayload(any(), any(LocalDateTime.class))).thenReturn(1);
+        when(projectProperty.getVipGroupId()).thenReturn(10001L);
+        when(bot.sendRequest(any(BotHttpReqParam.class), eq(String.class)))
+                .thenReturn(ResponseEntity.ok("{\"status\":\"ok\",\"retcode\":0}"));
+        ListAppender<ILoggingEvent> appender = attachSummaryLogAppender();
+
+        try {
+            service().sendPendingNotices();
+        } finally {
+            detachSummaryLogAppender(appender);
+        }
+
+        assertTrue(latestSummaryMessage(appender).contains("成功=2条, 失败=1条"),
+                "β成功1条与普通成功1条合计成功2条, β缺正文失败1条必须计入失败数");
+        verify(noticeAuditDao).markSentByIds(eq(List.of(71L)), anyString(), eq(BUSINESS_NOW));
+        verify(noticeAuditDao).markSendFailedByIds(eq(List.of(72L)), anyString(),
+                eq("通知载荷缺少可发送正文"), eq(BUSINESS_NOW));
+        verify(noticeAuditDao).markSentByIds(eq(List.of(73L)), anyString(), eq(BUSINESS_NOW));
+        verify(bot, times(2)).sendRequest(any(BotHttpReqParam.class), eq(String.class));
+    }
+
+    @Test
+    @DisplayName("BETA_CUTOVER无关联批次_不进入缺批次人工核验终态并正常发送")
+    void sendPendingNotices_betaCutoverWithoutBatch_isNotMarkedFinal() {
+        when(sysSettingManager.getSettingValue(any())).thenReturn("true");
+        TornStockNoticeAuditDO cutover = betaNotice(64L, null, "BETA_CUTOVER", "β切流公告", "[]");
+        when(noticeAuditDao.selectSendableNotices(any())).thenReturn(List.of(cutover));
+        when(projectProperty.getVipGroupId()).thenReturn(10001L);
+        when(bot.sendRequest(any(BotHttpReqParam.class), eq(String.class)))
+                .thenReturn(ResponseEntity.ok("{\"status\":\"ok\",\"retcode\":0}"));
+
+        service().sendPendingNotices();
+
+        verify(noticeAuditDao, never()).markFinalByIds(any(), anyString(), any(LocalDateTime.class));
+        verify(virtualBatchDao, never()).listByIds(any());
+        verify(bot, times(1)).sendRequest(any(BotHttpReqParam.class), eq(String.class));
+        verify(noticeAuditDao).markSentByIds(eq(List.of(64L)), anyString(), eq(BUSINESS_NOW));
+    }
+
+    /**
+     * 挂载捕获发送服务汇总日志的ListAppender。
+     *
+     * @return 已启动的appender
+     */
+    private ListAppender<ILoggingEvent> attachSummaryLogAppender() {
+        ListAppender<ILoggingEvent> appender = new ListAppender<>();
+        appender.start();
+        ((Logger) LoggerFactory.getLogger(StockNoticeSendService.class)).addAppender(appender);
+        return appender;
+    }
+
+    /**
+     * 卸载发送服务汇总日志appender。
+     *
+     * @param appender 已挂载的appender
+     */
+    private void detachSummaryLogAppender(ListAppender<ILoggingEvent> appender) {
+        ((Logger) LoggerFactory.getLogger(StockNoticeSendService.class)).detachAppender(appender);
+    }
+
+    /**
+     * 读取发送服务最近一条汇总日志。
+     *
+     * @param appender 已挂载的appender
+     * @return 最近一条格式化日志文本
+     */
+    private String latestSummaryMessage(ListAppender<ILoggingEvent> appender) {
+        List<ILoggingEvent> events = appender.list;
+        assertFalse(events.isEmpty(), "必须输出发送完成汇总日志");
+        return events.getLast().getFormattedMessage();
+    }
+
     /**
      * 捕获发送前的逐条冻结命令。
      *
@@ -875,6 +996,29 @@ class StockNoticeSendServiceTest {
                 ArgumentCaptor.forClass((Class<List<NoticePayloadFinalizeCommand>>) (Class<?>) List.class);
         verify(noticeAuditDao).finalizePayload(captor.capture(), any(LocalDateTime.class));
         return captor.getValue();
+    }
+
+    /**
+     * 构建创建时已冻结正文与@名单的β通知审计行。
+     *
+     * @param id          通知ID
+     * @param batchId     关联批次ID(BETA_CUTOVER为null)
+     * @param noticeType  通知类型
+     * @param messageText 已冻结正文
+     * @param atJson      冻结atQqIds整数数组JSON文本
+     * @return β通知审计DO
+     */
+    private TornStockNoticeAuditDO betaNotice(Long id, Long batchId, String noticeType,
+                                              String messageText, String atJson) {
+        TornStockNoticeAuditDO notice = new TornStockNoticeAuditDO();
+        notice.setId(id);
+        notice.setBatchId(batchId);
+        notice.setNoticeType(noticeType);
+        notice.setSendStatus("PENDING");
+        notice.setPayloadSnapshot("{\"noticeType\":\"" + noticeType + "\",\"batchId\":" + batchId
+                + ",\"messageText\":\"" + messageText + "\",\"atQqIds\":" + atJson
+                + ",\"frozenAt\":\"2026-12-25T08:15:03\"}");
+        return notice;
     }
 
     private TornStockNoticeAuditDO notice(Long id, Long batchId) {
@@ -1012,7 +1156,8 @@ class StockNoticeSendServiceTest {
         StockNoticeSendRecorder sendRecorder = new StockNoticeSendRecorder(noticeAuditDao);
         StockRebalanceNoticeSender rebalanceSender = new StockRebalanceNoticeSender(
                 noticeAuditDao, composeService, sendRecorder, botSender);
+        StockBetaNoticeSender betaNoticeSender = new StockBetaNoticeSender(sendRecorder, botSender);
         return new StockNoticeSendService(sysSettingManager, marketClock, noticeAuditDao, virtualBatchDao,
-                composeService, botSender, sendRecorder, rebalanceSender);
+                composeService, botSender, sendRecorder, rebalanceSender, betaNoticeSender);
     }
 }

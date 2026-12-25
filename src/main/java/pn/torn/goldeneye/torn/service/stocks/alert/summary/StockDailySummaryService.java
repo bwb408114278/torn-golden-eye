@@ -10,6 +10,7 @@ import pn.torn.goldeneye.constants.torn.SettingConstants;
 import pn.torn.goldeneye.repository.model.torn.stocks.portfolio.TornStockNoticeAuditDO;
 import pn.torn.goldeneye.torn.manager.setting.SysSettingManager;
 import pn.torn.goldeneye.torn.service.stocks.alert.market.StockMarketClock;
+import pn.torn.goldeneye.torn.service.stocks.alert.portfolio.StockPortfolioService;
 
 import java.math.BigDecimal;
 import java.time.LocalDate;
@@ -36,9 +37,12 @@ import java.util.List;
  *   <li>α 影子组合({@code VIP_ALPHA_SHADOW}) - 仅研究,不触真钱、不代表任何操作建议。</li>
  * </ol>
  * 已退场的存量正式组合、信号事件统计、无限资金影子、候选影子组合、拒绝观察与动态SELL研究不再出现在日报中。
+ * <p>
+ * β路由: β启用且摘要日期不早于切流自然日时,报文仅含"β 正式组合（1槽）"单段,
+ * 通知载荷portfolioCode随之记录VIP_BETA;此前日期(含切流日发出的前一自然日日报)保持α+α影子两段。
  *
  * @author Bai
- * @version 1.6.6
+ * @version 1.10.0
  * @since 2026.07.25
  */
 @Slf4j
@@ -92,7 +96,10 @@ public class StockDailySummaryService {
         }
 
         String summaryText = buildSummaryText(data);
-        TornStockNoticeAuditDO notice = noticeService.savePendingNotice(summaryDate, summaryText);
+        String portfolioCode = data.beta() != null
+                ? StockPortfolioService.VIP_BETA_PORTFOLIO_CODE
+                : StockPortfolioService.VIP_ALPHA_PORTFOLIO_CODE;
+        TornStockNoticeAuditDO notice = noticeService.savePendingNotice(summaryDate, summaryText, portfolioCode);
         noticeService.sendAndUpdateNotice(notice, summaryText);
     }
 
@@ -124,16 +131,29 @@ public class StockDailySummaryService {
     // ==================== 值对象 ====================
 
     /**
-     * 每日摘要数据 - 聚合α正式组合与α影子组合两段摘要。
+     * 每日摘要数据 - 聚合α正式组合与α影子组合两段摘要,或切流后的β正式组合单段摘要。
      *
      * @param summaryDate 摘要日期
-     * @param alpha       α正式组合摘要
-     * @param alphaShadow α影子组合摘要(仅研究)
+     * @param alpha       α正式组合摘要(β模式为null)
+     * @param alphaShadow α影子组合摘要(仅研究;β模式为null)
+     * @param beta        β正式组合摘要(α+影子模式为null)
      */
     public record DailySummaryData(
             LocalDate summaryDate,
             PortfolioSummary alpha,
-            PortfolioSummary alphaShadow) {
+            PortfolioSummary alphaShadow,
+            PortfolioSummary beta) {
+
+        /**
+         * 兼容α+α影子两段摘要的构造(β段为null)。
+         *
+         * @param summaryDate 摘要日期
+         * @param alpha       α正式组合摘要
+         * @param alphaShadow α影子组合摘要
+         */
+        public DailySummaryData(LocalDate summaryDate, PortfolioSummary alpha, PortfolioSummary alphaShadow) {
+            this(summaryDate, alpha, alphaShadow, null);
+        }
     }
 
     /**

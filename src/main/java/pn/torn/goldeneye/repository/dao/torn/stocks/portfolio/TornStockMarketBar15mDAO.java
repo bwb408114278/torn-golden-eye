@@ -3,6 +3,7 @@ package pn.torn.goldeneye.repository.dao.torn.stocks.portfolio;
 import com.baomidou.mybatisplus.extension.service.impl.ServiceImpl;
 import org.springframework.stereotype.Repository;
 import pn.torn.goldeneye.repository.mapper.torn.stocks.portfolio.TornStockMarketBar15mMapper;
+import pn.torn.goldeneye.repository.model.torn.stocks.StockHourlyClosePoint;
 import pn.torn.goldeneye.repository.model.torn.stocks.portfolio.TornStockMarketBar15mDO;
 
 import java.time.LocalDateTime;
@@ -12,7 +13,7 @@ import java.util.List;
  * Torn股票15分钟K线(bar)持久层类
  *
  * @author Bai
- * @version 1.4.2
+ * @version 1.10.0
  * @since 2026.07.24
  */
 @Repository
@@ -127,5 +128,27 @@ public class TornStockMarketBar15mDAO extends ServiceImpl<TornStockMarketBar15mM
     public List<TornStockMarketBar15mDO> selectUsableByStocksAndTimeRange(
             List<Integer> stocksIds, LocalDateTime startTime, LocalDateTime endTime, String buildVersion) {
         return baseMapper.selectUsableByStocksAndTimeRange(stocksIds, startTime, endTime, buildVersion);
+    }
+
+    /**
+     * 查询小时收盘bar的三列窄投影，空股票列表直接返回空结果。
+     * <p>
+     * 仅返回未删除、指定构建版本、可用且价格为正的15分钟bar，并限定bar开始时间的分钟为45，
+     * 按股票ID和bar开始时间升序排列。
+     *
+     * @param stocksIds     股票ID列表
+     * @param startBarStart 起始bar开始时间(含)
+     * @param endBarStart   结束bar开始时间(含)
+     * @param buildVersion  bar构建版本
+     * @return 小时收盘bar的股票ID、bar开始时间与最后价格窄投影列表；股票列表为空时返回空列表
+     */
+    public List<StockHourlyClosePoint> selectHourlyCloseBars(List<Integer> stocksIds,
+                                                             LocalDateTime startBarStart,
+                                                             LocalDateTime endBarStart,
+                                                             String buildVersion) {
+        if (stocksIds == null || stocksIds.isEmpty()) {
+            return List.of();
+        }
+        return baseMapper.selectHourlyCloseBars(stocksIds, startBarStart, endBarStart, buildVersion);
     }
 }

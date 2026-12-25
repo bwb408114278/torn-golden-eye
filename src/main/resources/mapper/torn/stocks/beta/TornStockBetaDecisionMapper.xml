@@ -1,0 +1,54 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="pn.torn.goldeneye.repository.mapper.torn.stocks.beta.TornStockBetaDecisionMapper">
+    <!-- 按组合编码与决策bar开始时间查询未删除决策(幂等键查询) -->
+    <select id="selectByPortfolioAndDecisionBar" resultType="pn.torn.goldeneye.repository.model.torn.stocks.beta.TornStockBetaDecisionDO">
+        SELECT id, portfolio_code, rule_version, stock_universe_version, decision_bar_start_time,
+               execution_bar_start_time, decision_type, current_batch_id, current_stocks_id, current_ou_score,
+               selected_stocks_id, selected_ou_score, score_gap, threshold_delta, valid_stock_count,
+               signal_reference_price, ranking_snapshot_json, execution_status, rebalance_batch_id,
+               failure_reason, deleted, create_time, update_time
+        FROM torn_stock_beta_decision
+        WHERE portfolio_code = #{portfolioCode}
+          AND decision_bar_start_time = #{decisionBarStartTime}
+          AND deleted = 0
+    </select>
+
+    <!-- 查询组合最新一条待执行决策 -->
+    <select id="selectLatestPendingByPortfolio" resultType="pn.torn.goldeneye.repository.model.torn.stocks.beta.TornStockBetaDecisionDO">
+        SELECT id, portfolio_code, rule_version, stock_universe_version, decision_bar_start_time,
+               execution_bar_start_time, decision_type, current_batch_id, current_stocks_id, current_ou_score,
+               selected_stocks_id, selected_ou_score, score_gap, threshold_delta, valid_stock_count,
+               signal_reference_price, ranking_snapshot_json, execution_status, rebalance_batch_id,
+               failure_reason, deleted, create_time, update_time
+        FROM torn_stock_beta_decision
+        WHERE portfolio_code = #{portfolioCode}
+          AND execution_status = 'PENDING'
+          AND deleted = 0
+        ORDER BY decision_bar_start_time DESC, id DESC
+        LIMIT 1
+    </select>
+
+    <!-- 待执行决策标记已执行并记录关联批次;仅PENDING可流转,重复调用返回0 -->
+    <update id="markExecuted">
+        UPDATE torn_stock_beta_decision
+        SET execution_status = 'EXECUTED',
+            rebalance_batch_id = #{rebalanceBatchId},
+            failure_reason = NULL,
+            update_time = CURRENT_TIMESTAMP
+        WHERE id = #{id}
+          AND execution_status = 'PENDING'
+          AND deleted = 0
+    </update>
+
+    <!-- 待执行决策标记失败并记录失败原因;仅PENDING可流转,重复调用返回0 -->
+    <update id="markFailed">
+        UPDATE torn_stock_beta_decision
+        SET execution_status = 'FAILED',
+            failure_reason = #{failureReason},
+            update_time = CURRENT_TIMESTAMP
+        WHERE id = #{id}
+          AND execution_status = 'PENDING'
+          AND deleted = 0
+    </update>
+</mapper>

@@ -1,0 +1,38 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="pn.torn.goldeneye.repository.mapper.vip.VipNoticeConfigMapper">
+    <!-- 原子开启位掩码:数据库端位或,避免读改写并发丢失 -->
+    <update id="enableBit">
+        UPDATE vip_notice_config
+        SET enable_types = enable_types | #{bit},
+            update_time = CURRENT_TIMESTAMP
+        WHERE id = #{id}
+          AND deleted = 0
+    </update>
+
+    <!-- 原子关闭位掩码:数据库端位与取反,避免读改写并发丢失 -->
+    <update id="disableBit">
+        UPDATE vip_notice_config
+        SET enable_types = enable_types &amp; (~CAST(#{bit} AS INTEGER)),
+            update_time = CURRENT_TIMESTAMP
+        WHERE id = #{id}
+          AND deleted = 0
+    </update>
+
+    <!-- 按位掩码查询有效订阅期内的提醒QQ列表(升序去重),复用既有提醒配置与订阅表。
+         与 BaseVipMsgStrategy.isVip() 对齐: start_date/end_date 均可为 NULL(永久VIP的 end_date 为 NULL),
+         且只返回正数 QQ 号。 -->
+    <select id="selectActiveQqIdsByBit" resultType="java.lang.Long">
+        SELECT DISTINCT c.qq_id
+        FROM vip_notice_config c
+        INNER JOIN vip_subscribe s ON s.user_id = c.user_id
+        WHERE c.deleted = 0
+          AND s.deleted = 0
+          AND c.qq_id IS NOT NULL
+          AND c.qq_id &gt; 0
+          AND (c.enable_types &amp; #{bit}) &lt;&gt; 0
+          AND (s.start_date IS NULL OR s.start_date &lt;= #{today})
+          AND (s.end_date IS NULL OR s.end_date &gt;= #{today})
+        ORDER BY c.qq_id ASC
+    </select>
+</mapper>

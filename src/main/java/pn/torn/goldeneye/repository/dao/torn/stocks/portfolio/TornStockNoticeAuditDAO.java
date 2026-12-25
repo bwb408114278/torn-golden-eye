@@ -17,7 +17,7 @@ import java.util.List;
  * 必须由上层进入组级恢复或人工核验路径,而不是在本层被静默转为0行成功语义。
  *
  * @author Bai
- * @version 1.9.10
+ * @version 1.10.0
  * @since 2026.07.24
  */
 @Repository
@@ -83,6 +83,20 @@ public class TornStockNoticeAuditDAO extends ServiceImpl<TornStockNoticeAuditMap
             return null;
         }
         return baseMapper.selectBySummaryDateTypeAndTrack(summaryDate, noticeType, trackCode);
+    }
+
+    /**
+     * 按关联批次与通知类型读取唯一通知审计行。
+     *
+     * @param batchId   关联批次ID(β建仓/β换仓为新仓批次ID)
+     * @param noticeType 通知类型编码
+     * @return 通知审计行;不存在或入参为空时返回null
+     */
+    public TornStockNoticeAuditDO selectByBatchIdAndType(Long batchId, String noticeType) {
+        if (batchId == null || noticeType == null || noticeType.isBlank()) {
+            return null;
+        }
+        return baseMapper.selectByBatchIdAndType(batchId, noticeType);
     }
 
     /**

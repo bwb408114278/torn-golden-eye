@@ -128,3 +128,6 @@ databaseChangeLog:
       file: db/changelog/1.0.1-2.0.0/1.9.9/auction-ongoing.yaml
   - include:
       file: db/changelog/1.0.1-2.0.0/1.9.10/stocks-notice-retry-window.yaml
+  # 1.10.0
+  - include:
+      file: db/changelog/1.0.1-2.0.0/1.10.0/stocks-beta-strategy.yaml

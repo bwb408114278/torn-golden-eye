@@ -13,6 +13,7 @@ import pn.torn.goldeneye.repository.dao.torn.stocks.portfolio.TornStockVirtualBa
 import pn.torn.goldeneye.torn.manager.setting.SysSettingManager;
 import pn.torn.goldeneye.torn.service.stocks.alert.alpha.market.StockAlphaReadinessGate;
 import pn.torn.goldeneye.torn.service.stocks.alert.alpha.track.StockAlphaTrackRegistry;
+import pn.torn.goldeneye.torn.service.stocks.alert.beta.config.StockBetaRuntimeGate;
 
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.Mockito.lenient;
@@ -23,7 +24,7 @@ import static org.mockito.Mockito.when;
  * α影子许可独立于正式新入场,新买入开关缺失按false处理,以及历史PENDING通知独立投递。
  *
  * @author Bai
- * @version 1.6.5
+ * @version 1.10.0
  * @since 2026.08.02
  */
 @DisplayName("股票提醒运行时门禁测试")
@@ -38,6 +39,8 @@ class StockAlertRuntimeGateTest {
     private TornStockNoticeAuditDAO noticeAuditDao;
     @Mock
     private StockAlphaReadinessGate alphaReadinessGate;
+    @Mock
+    private StockBetaRuntimeGate betaRuntimeGate;
 
     private StockAlertRuntimeGate runtimeGate;
 
@@ -45,7 +48,7 @@ class StockAlertRuntimeGateTest {
     void setUp() {
         // 影子开关的唯一判定宿主是轨道注册表: 测试用同一 SysSettingManager mock 提供开关取值,断言不变
         runtimeGate = new StockAlertRuntimeGate(sysSettingManager, virtualBatchDao, noticeAuditDao,
-                alphaReadinessGate, new StockAlphaTrackRegistry(sysSettingManager));
+                alphaReadinessGate, new StockAlphaTrackRegistry(sysSettingManager), betaRuntimeGate);
         lenient().when(alphaReadinessGate.isReady()).thenReturn(true);
     }
 
@@ -213,6 +216,24 @@ class StockAlertRuntimeGateTest {
         assertEquals(StockRuleModeEnum.PROVISIONAL, decision.ruleMode());
         assertFalse(decision.allowNewEntry(), "PROVISIONAL没有小规模资金契约,不得使用10B/100%正式组合");
         assertTrue(decision.existsActiveBatches());
+    }
+
+    @Test
+    @DisplayName("β策略启用但总开关关闭且无存量_仍持续构建轮次支撑β整点决策")
+    void evaluate_betaEnabledWithoutAlert_buildsRounds() {
+        when(sysSettingManager.getSettingValue(SettingConstants.KEY_VIP_STOCK_ALERT_ENABLED)).thenReturn("false");
+        when(sysSettingManager.getSettingValue(SettingConstants.KEY_VIP_STOCK_NEW_ENTRY_ENABLED)).thenReturn("false");
+        when(sysSettingManager.getSettingValue(SettingConstants.KEY_VIP_STOCK_FORMAL_NOTICE_ENABLED)).thenReturn("false");
+        when(sysSettingManager.getSettingValue(SettingConstants.KEY_VIP_STOCK_ALPHA_SHADOW_ENABLED)).thenReturn("false");
+        when(sysSettingManager.getSettingValue(SettingConstants.KEY_VIP_STOCK_RULE_MODE)).thenReturn("SHADOW");
+        when(betaRuntimeGate.isBetaEnabled()).thenReturn(true);
+        when(virtualBatchDao.existsActiveBatches()).thenReturn(false);
+        when(noticeAuditDao.existsSendableNotices()).thenReturn(false);
+
+        StockAlertRuntimeGate.RuntimeDecision decision = runtimeGate.evaluate();
+
+        assertTrue(decision.shouldBuildRounds(), "β启用后即便α全部退役且无持仓,仍必须持续构建15m轮次");
+        assertFalse(decision.allowNewEntry(), "β开关不得放宽α正式新入场许可");
     }
 
     @Test

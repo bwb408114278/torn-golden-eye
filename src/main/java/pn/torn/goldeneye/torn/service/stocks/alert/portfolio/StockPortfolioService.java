@@ -3,6 +3,7 @@ package pn.torn.goldeneye.torn.service.stocks.alert.portfolio;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
+import pn.torn.goldeneye.constants.torn.enums.stocks.portfolio.StockBatchStatusEnum;
 import pn.torn.goldeneye.constants.torn.enums.stocks.portfolio.StockLedgerTypeEnum;
 import pn.torn.goldeneye.constants.torn.enums.stocks.portfolio.StockSlotStatusEnum;
 import pn.torn.goldeneye.repository.model.torn.stocks.portfolio.TornStockPortfolioSlotDO;
@@ -34,7 +35,7 @@ import java.util.Objects;
  * </ul>
  *
  * @author Bai
- * @version 1.6.1
+ * @version 1.10.0
  * @since 2026.07.24
  */
 @Slf4j
@@ -58,6 +59,10 @@ public class StockPortfolioService {
      */
     public static final String VIP_ALPHA_SHADOW_PORTFOLIO_CODE = "VIP_ALPHA_SHADOW";
     /**
+     * 组合编码 - VIP Beta组合
+     */
+    public static final String VIP_BETA_PORTFOLIO_CODE = "VIP_BETA";
+    /**
      * 槽位数量
      */
     public static final int SLOT_COUNT = 5;
@@ -70,6 +75,10 @@ public class StockPortfolioService {
      */
     public static final int VIP_ALPHA_SHADOW_SLOT_COUNT = 2;
     /**
+     * VIP Beta组合槽位数量
+     */
+    public static final int VIP_BETA_SLOT_COUNT = 1;
+    /**
      * 每槽初始资金(20亿)
      */
     public static final BigDecimal INITIAL_CASH = new BigDecimal("2000000000.00");
@@ -81,6 +90,10 @@ public class StockPortfolioService {
      * VIP Alpha影子组合每槽初始资金(50亿)
      */
     public static final BigDecimal VIP_ALPHA_SHADOW_SLOT_CASH = new BigDecimal("5000000000.00");
+    /**
+     * VIP Beta组合每槽初始资金(100亿)
+     */
+    public static final BigDecimal VIP_BETA_INITIAL_CASH = new BigDecimal("10000000000.00");
     /**
      * 卖出费率(0.1%手续费,实得99.9%)
      */
@@ -139,6 +152,27 @@ public class StockPortfolioService {
      */
     public static boolean isAlphaLedger(TornStockVirtualBatchDO batch) {
         return isAlphaBatch(batch) || isAlphaShadowBatch(batch);
+    }
+
+    /**
+     * 判断批次是否属于β策略账本。
+     *
+     * @param batch 待判断批次
+     * @return 账本为FORMAL且组合为VIP_BETA时返回true
+     */
+    public static boolean isBetaLedger(TornStockVirtualBatchDO batch) {
+        return batch != null && StockLedgerTypeEnum.FORMAL.getCode().equals(batch.getLedgerType())
+                && isBetaPortfolio(batch.getPortfolioCode());
+    }
+
+    /**
+     * 判断组合编码是否属于β策略组合。
+     *
+     * @param portfolioCode 组合编码
+     * @return 组合编码为VIP_BETA时返回true
+     */
+    public static boolean isBetaPortfolio(String portfolioCode) {
+        return VIP_BETA_PORTFOLIO_CODE.equals(portfolioCode);
     }
 
     /**
@@ -309,6 +343,73 @@ public class StockPortfolioService {
         log.info("槽位账本批次结算: batchNo={}, ledgerType={}, slotNo={}, sellProceeds={}, availableCash={} ",
                 batch.getBatchNo(), batch.getLedgerType(), slot.getSlotNo(), sellProceeds, slot.getAvailableCash());
         return sellProceeds;
+    }
+
+    /**
+     * 策略退役平仓并按原槽结算资金。
+     * <p>
+     * 仅允许槽位账本批次在其槽位绑定、余款及账本一致性全部通过后执行：
+     * 卖出所得 = 退出参考价 × 持仓股数 × {@value #SELL_FEE_RATE}，与批次余款一并回笼到原槽可用现金；
+     * 槽位状态置为 RETIRED 并解绑当前批次，批次状态置为 CLOSED_RETIRED 并记录退出事实。
+     * 不修改槽位初始资金，不跨槽或跨组合调拨资金。
+     *
+     * @param slot       目标槽位(应为OCCUPIED或STALE且绑定该批次)
+     * @param batch      待退役平仓的槽位账本批次
+     * @param exitPrice  退役退出参考价(>0)
+     * @param exitTime   退役退出时间
+     * @param exitReason 退役退出原因编码
+     * @return 扣费后回笼到槽位的卖出所得
+     * @throws IllegalStateException 账本一致性、组合绑定或退出参数非法时抛出
+     */
+    public BigDecimal retireSlotBacked(TornStockPortfolioSlotDO slot,
+                                       TornStockVirtualBatchDO batch,
+                                       BigDecimal exitPrice,
+                                       LocalDateTime exitTime,
+                                       String exitReason) {
+        validateFormalSettlement(batch, slot, exitPrice);
+        if (!Objects.equals(batch.getPortfolioCode(), slot.getPortfolioCode())) {
+            throw new IllegalStateException("槽位批次组合绑定不一致,账本一致性破坏: batchNo="
+                    + batch.getBatchNo() + ", batchPortfolioCode=" + batch.getPortfolioCode()
+                    + ", slotPortfolioCode=" + slot.getPortfolioCode());
+        }
+        validateRetireArguments(batch, exitTime, exitReason);
+        BigDecimal sellProceeds = exitPrice
+                .multiply(BigDecimal.valueOf(batch.getQuantity()))
+                .multiply(SELL_FEE_RATE);
+        BigDecimal remainingCash = batch.getRemainingCash();
+        BigDecimal retiredAvailableCash = remainingCash.add(sellProceeds);
+        batch.setSellProceeds(sellProceeds);
+        batch.setNetReturn(calculateNetReturn(batch.getEntryReferencePrice(), exitPrice));
+        batch.setExitTime(exitTime);
+        batch.setExitReferencePrice(exitPrice);
+        batch.setExitReason(exitReason);
+        batch.setBatchStatus(StockBatchStatusEnum.CLOSED_RETIRED.getCode());
+        slot.setAvailableCash(retiredAvailableCash);
+        slot.setReservedCash(BigDecimal.ZERO);
+        slot.setCurrentBatchId(null);
+        slot.setSlotStatus(StockSlotStatusEnum.RETIRED.getCode());
+        log.info("槽位账本批次策略退役平仓: batchNo={}, portfolioCode={}, slotNo={}, sellProceeds={}, availableCash={}",
+                batch.getBatchNo(), batch.getPortfolioCode(), slot.getSlotNo(), sellProceeds, retiredAvailableCash);
+        return sellProceeds;
+    }
+
+    /**
+     * 校验策略退役平仓所需的退出时间与退出原因。
+     *
+     * @param batch      待退役批次
+     * @param exitTime   退役退出时间
+     * @param exitReason 退役退出原因编码
+     * @throws IllegalStateException 退出时间或退出原因缺失时抛出
+     */
+    private void validateRetireArguments(TornStockVirtualBatchDO batch,
+                                         LocalDateTime exitTime,
+                                         String exitReason) {
+        if (exitTime == null) {
+            throw new IllegalStateException("策略退役平仓时间缺失,账本一致性破坏: batchNo=" + batch.getBatchNo());
+        }
+        if (exitReason == null || exitReason.isBlank()) {
+            throw new IllegalStateException("策略退役平仓原因缺失,账本一致性破坏: batchNo=" + batch.getBatchNo());
+        }
     }
 
     /**

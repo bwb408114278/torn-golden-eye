@@ -5,11 +5,13 @@ import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.DeserializationFeature;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.databind.node.ArrayNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import lombok.AccessLevel;
 import lombok.NoArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import pn.torn.goldeneye.torn.service.stocks.alert.market.StockHashUtils;
+import pn.torn.goldeneye.torn.service.stocks.alert.notice.mention.StockNoticeDeliverySnapshot;
 
 import java.time.LocalDateTime;
 import java.util.ArrayList;
@@ -33,7 +35,7 @@ import java.util.TreeMap;
  * 从数据库读取{@code payload_snapshot}后重新规范化,必须得到相同hash。
  *
  * @author Bai
- * @version 1.2.12
+ * @version 1.10.0
  * @since 2026.08.02
  */
 @Slf4j
@@ -97,6 +99,42 @@ public final class StockNoticePayloadCanonicalizer {
      * @throws IllegalStateException 原payload不是JSON对象或无法解析时抛出
      */
     public static String mergeAndCanonicalize(String originalPayload, String messageText, LocalDateTime frozenAt) {
+        return mergeAndCanonicalize(originalPayload, messageText, null, frozenAt);
+    }
+
+    /**
+     * 将创建时业务payload与冻结投递快照(正文、@QQ号列表、冻结时间)合并,返回规范化JSON。
+     * <p>
+     * 复制原payload全部业务字段,再显式写入{@code messageText}、整数数组{@code atQqIds}
+     * 与{@code frozenAt};即使没有订阅者也写入空数组,重试时按冻结数组原样投递,
+     * 不重新查询订阅关系。旧的三参数重载不写{@code atQqIds},保持既有纯文本通知零改动。
+     *
+     * @param originalPayload 创建时业务payload JSON文本
+     * @param delivery        冻结投递快照(正文与归一化@QQ号列表)
+     * @param frozenAt        首次冻结时间
+     * @return 合并后的规范化payload JSON文本
+     * @throws IllegalStateException 原payload不是JSON对象或无法解析时抛出
+     */
+    public static String mergeAndCanonicalize(String originalPayload, StockNoticeDeliverySnapshot delivery,
+                                              LocalDateTime frozenAt) {
+        if (delivery == null) {
+            throw new IllegalStateException("冻结投递快照不能为空,无法合并");
+        }
+        return mergeAndCanonicalize(originalPayload, delivery.messageText(), delivery.atQqIds(), frozenAt);
+    }
+
+    /**
+     * 合并业务payload与冻结投递字段的共用实现。
+     *
+     * @param originalPayload 创建时业务payload JSON文本
+     * @param messageText     最终发送的中文消息文本
+     * @param atQqIds         冻结@QQ号列表;为null时表示旧纯文本路径,不写atQqIds字段
+     * @param frozenAt        首次冻结时间
+     * @return 合并后的规范化payload JSON文本
+     * @throws IllegalStateException 原payload不是JSON对象或无法解析时抛出
+     */
+    private static String mergeAndCanonicalize(String originalPayload, String messageText, List<Long> atQqIds,
+                                               LocalDateTime frozenAt) {
         if (originalPayload == null || originalPayload.isBlank()) {
             throw new IllegalStateException("创建时业务payload为空,无法合并");
         }
@@ -108,6 +146,12 @@ public final class StockNoticePayloadCanonicalizer {
             ObjectNode merged = root.deepCopy();
             merged.put("messageText", messageText);
             merged.put("frozenAt", frozenAt.toString());
+            if (atQqIds != null) {
+                ArrayNode atNodes = merged.putArray("atQqIds");
+                for (Long qqId : atQqIds) {
+                    atNodes.add(qqId);
+                }
+            }
             return canonicalize(merged.toString());
         } catch (JsonProcessingException e) {
             log.error("通知payload合并失败: originalPayload={}", originalPayload, e);

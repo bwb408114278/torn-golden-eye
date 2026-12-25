@@ -25,7 +25,7 @@ import static org.junit.jupiter.api.Assertions.*;
  * 所有净收益计算统一扣除0.1%卖出手续费。
  *
  * @author Bai
- * @version 1.2.12
+ * @version 1.10.0
  * @since 2026.07.24
  */
 @DisplayName("股票批次退出评估服务测试")
@@ -85,6 +85,22 @@ class StockBatchExitServiceTest {
         ExitEvaluation result = exitService.evaluateExit(batch, currentPrice, null, null, null, LocalDateTime.now());
 
         assertFalse(result.shouldExit(), "净收益低于0.8%且无其他退出条件,不应退出");
+    }
+
+    @Test
+    @DisplayName("退出评估_β正式账本命中旧版目标退出价格_一律hold只允许换仓或退役")
+    void evaluateExit_betaLedger_holdsForBetaRulesOnly() {
+        LocalDateTime roundTime = LocalDateTime.now();
+        BigDecimal currentPrice = calcPriceForNetReturn(ENTRY_PRICE, new BigDecimal("0.009"));
+        TornStockVirtualBatchDO betaBatch = buildAlphaLedgerBatch(StockLedgerTypeEnum.FORMAL.getCode(),
+                StockPortfolioService.VIP_BETA_PORTFOLIO_CODE, roundTime);
+
+        ExitEvaluation result = exitService.evaluateExit(betaBatch, currentPrice, null, null, null, roundTime);
+
+        assertFalse(result.shouldExit(), "β账本批次不得触发旧版固定止盈/止损/时间退出");
+        assertFalse(result.dataInsufficient(), "β账本批次必须以通用HOLD返回");
+        assertEquals(StockFormalReasonEnum.HOLD_NO_EXIT_TRIGGERED.getCode(), result.reasonCode());
+        assertEquals("β策略仅允许BETA_REBALANCE换仓或STRATEGY_RETIRED策略退役退出", result.reason());
     }
 
     // ==================== 风险退出 ====================

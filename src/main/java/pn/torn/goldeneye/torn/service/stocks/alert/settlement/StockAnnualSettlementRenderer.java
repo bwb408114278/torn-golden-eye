@@ -24,15 +24,19 @@ import java.time.format.DateTimeFormatter;
  * </ul>
  *
  * @author Bai
- * @version 1.6.6
+ * @version 1.10.0
  * @since 2026.10.01
  */
 @Component
 public class StockAnnualSettlementRenderer {
     /**
-     * 报告标题模板
+     * 报告标题模板: 第一占位符为策略展示名(α/β),第二占位符为被结算年度。
      */
-    private static final String TITLE_TEMPLATE = "【VIP股票 α 年度报告 · %d】";
+    private static final String TITLE_TEMPLATE = "【VIP股票 %s 年度报告 · %d】";
+    /**
+     * 缺省策略展示名(α)。
+     */
+    private static final String DEFAULT_STRATEGY_DISPLAY_NAME = "α";
     /**
      * 年度状态行模板(试运行,含区间起点与天数)
      */
@@ -83,7 +87,7 @@ public class StockAnnualSettlementRenderer {
      */
     public String render(AnnualReportData data) {
         StringBuilder text = new StringBuilder();
-        text.append(String.format(TITLE_TEMPLATE, data.settleYear()))
+        text.append(String.format(TITLE_TEMPLATE, resolveDisplayName(data.strategyDisplayName()), data.settleYear()))
                 .append(System.lineSeparator()).append(System.lineSeparator())
                 .append(buildStatusLine(data))
                 .append(System.lineSeparator())
@@ -101,6 +105,19 @@ public class StockAnnualSettlementRenderer {
         }
         text.append(System.lineSeparator()).append(System.lineSeparator()).append(DISCLAIMER);
         return text.toString();
+    }
+
+    /**
+     * 解析策略展示名,缺省回退α。
+     *
+     * @param strategyDisplayName 数据携带的策略展示名
+     * @return 非空展示名;为空时返回α
+     */
+    private String resolveDisplayName(String strategyDisplayName) {
+        if (strategyDisplayName == null || strategyDisplayName.isBlank()) {
+            return DEFAULT_STRATEGY_DISPLAY_NAME;
+        }
+        return strategyDisplayName;
     }
 
     /**
@@ -141,6 +158,7 @@ public class StockAnnualSettlementRenderer {
      * @param annualizedReturn         年化折算(不适用时为null)
      * @param extractedAmount          本年账面利润
      * @param cumulativeExtractedAfter 累计账面利润
+     * @param strategyDisplayName      年报标题策略展示名(α或β)
      */
     public record AnnualReportData(
             int settleYear,
@@ -150,6 +168,7 @@ public class StockAnnualSettlementRenderer {
             BigDecimal yearReturn,
             BigDecimal annualizedReturn,
             BigDecimal extractedAmount,
-            BigDecimal cumulativeExtractedAfter) {
+            BigDecimal cumulativeExtractedAfter,
+            String strategyDisplayName) {
     }
 }

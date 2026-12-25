@@ -36,7 +36,7 @@ import java.util.Map;
  * 时间一律使用注入的 {@link StockMarketClock},禁止使用真实墙钟。
  *
  * @author Bai
- * @version 1.9.10
+ * @version 1.10.0
  * @since 2026.08.09
  */
 @Slf4j
@@ -65,11 +65,13 @@ public class StockDailySummaryNoticeService {
     /**
      * 保存PENDING状态的通知审计记录。
      *
-     * @param summaryDate 摘要日期
-     * @param summaryText 摘要文本
+     * @param summaryDate   摘要日期
+     * @param summaryText   摘要文本
+     * @param portfolioCode 本次摘要路由的组合编码(VIP_ALPHA或VIP_BETA),写入payload便于审计
      * @return 已保存的通知审计DO(含主键ID)
      */
-    public TornStockNoticeAuditDO savePendingNotice(LocalDate summaryDate, String summaryText) {
+    public TornStockNoticeAuditDO savePendingNotice(LocalDate summaryDate, String summaryText,
+                                                    String portfolioCode) {
         TornStockNoticeAuditDO notice = new TornStockNoticeAuditDO();
         notice.setNoticeNo(StockNoticeNoGenerator.generate(marketClock.now(), NOTICE_NO_PREFIX, "S"));
         notice.setNoticeType(StockNoticeTypeEnum.DAILY_SUMMARY.getCode());
@@ -78,7 +80,7 @@ public class StockDailySummaryNoticeService {
         notice.setSendStatus(StockNoticeStatusEnum.PENDING.getCode());
         notice.setSendAttemptCount(0);
         notice.setMessageRuleVersion(MESSAGE_RULE_VERSION);
-        notice.setPayloadSnapshot(buildPayloadSnapshot(summaryDate, summaryText));
+        notice.setPayloadSnapshot(buildPayloadSnapshot(summaryDate, summaryText, portfolioCode));
         notice.setPayloadHash(generatePayloadHash(notice.getPayloadSnapshot()));
         noticeAuditDAO.save(notice);
         return notice;
@@ -144,14 +146,16 @@ public class StockDailySummaryNoticeService {
     /**
      * 生成载荷快照JSON。
      *
-     * @param summaryDate 摘要日期
-     * @param summaryText 摘要文本
+     * @param summaryDate   摘要日期
+     * @param summaryText   摘要文本
+     * @param portfolioCode 摘要路由的组合编码
      * @return 载荷快照JSON文本
      */
-    private String buildPayloadSnapshot(LocalDate summaryDate, String summaryText) {
+    private String buildPayloadSnapshot(LocalDate summaryDate, String summaryText, String portfolioCode) {
         Map<String, Object> payload = new HashMap<>();
         payload.put("noticeType", StockNoticeTypeEnum.DAILY_SUMMARY.getCode());
         payload.put("summaryDate", summaryDate.toString());
+        payload.put("portfolioCode", portfolioCode);
         payload.put("groupId", projectProperty.getVipGroupId());
         payload.put("messageText", summaryText);
         return JsonUtils.objToJson(payload);

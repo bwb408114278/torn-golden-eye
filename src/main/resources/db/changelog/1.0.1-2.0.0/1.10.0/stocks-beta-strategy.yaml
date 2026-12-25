@@ -1,0 +1,179 @@
+databaseChangeLog:
+  # ========== torn_stock_beta_decision: β策略决策记录(独立子表,不改写既有已执行changeset) ==========
+  - changeSet:
+      id: create_table_stock_beta_decision
+      author: Bai
+      changes:
+        - createTable:
+            tableName: torn_stock_beta_decision
+            remarks: "保存VIP股票β策略建仓与换仓决策、排名快照及执行状态"
+            columns:
+              - column:
+                  name: id
+                  type: BIGINT
+                  autoIncrement: true
+                  constraints:
+                    primaryKey: true
+                    nullable: false
+                  remarks: "主键ID"
+              - column:
+                  name: portfolio_code
+                  type: VARCHAR(32)
+                  constraints:
+                    nullable: false
+                  remarks: "所属组合编码(VIP_BETA)"
+              - column:
+                  name: rule_version
+                  type: VARCHAR(32)
+                  constraints:
+                    nullable: false
+                  remarks: "β策略规则版本"
+              - column:
+                  name: stock_universe_version
+                  type: VARCHAR(32)
+                  constraints:
+                    nullable: false
+                  remarks: "股票池版本"
+              - column:
+                  name: decision_bar_start_time
+                  type: TIMESTAMP
+                  constraints:
+                    nullable: false
+                  remarks: "决策bar开始时间(小时收盘bar的起点,分钟为45)"
+              - column:
+                  name: execution_bar_start_time
+                  type: TIMESTAMP
+                  constraints:
+                    nullable: false
+                  remarks: "执行bar开始时间(决策bar之后紧邻的下一根bar起点)"
+              - column:
+                  name: decision_type
+                  type: VARCHAR(32)
+                  constraints:
+                    nullable: false
+                  remarks: "决策类型编码(建仓/换仓/持有等)"
+              - column:
+                  name: current_batch_id
+                  type: BIGINT
+                  remarks: "当前持仓批次ID(空仓时为空)"
+              - column:
+                  name: current_stocks_id
+                  type: INT
+                  remarks: "当前持仓股票ID(空仓时为空)"
+              - column:
+                  name: current_ou_score
+                  type: DECIMAL(18,10)
+                  remarks: "当前持仓股票的OU评分(空仓时为空)"
+              - column:
+                  name: selected_stocks_id
+                  type: INT
+                  remarks: "本次决策选中股票ID(无目标时为空)"
+              - column:
+                  name: selected_ou_score
+                  type: DECIMAL(18,10)
+                  remarks: "本次决策选中股票的OU评分(无目标时为空)"
+              - column:
+                  name: score_gap
+                  type: DECIMAL(18,10)
+                  remarks: "选中股票与当前持仓或基准的OU评分差"
+              - column:
+                  name: threshold_delta
+                  type: DECIMAL(10,4)
+                  constraints:
+                    nullable: false
+                  remarks: "本次决策使用的换仓阈值增量"
+              - column:
+                  name: valid_stock_count
+                  type: INT
+                  constraints:
+                    nullable: false
+                  remarks: "本次决策参与排名的有效股票数量"
+              - column:
+                  name: signal_reference_price
+                  type: DECIMAL(18,6)
+                  remarks: "信号参考价(决策bar的收盘价)"
+              - column:
+                  name: ranking_snapshot_json
+                  type: JSONB
+                  remarks: "决策时点的候选股票排名快照(JSON文本)"
+              - column:
+                  name: execution_status
+                  type: VARCHAR(32)
+                  constraints:
+                    nullable: false
+                  remarks: "执行状态(PENDING待执行/EXECUTED已执行/FAILED执行失败)"
+              - column:
+                  name: rebalance_batch_id
+                  type: BIGINT
+                  remarks: "决策执行生成或关联的换仓批次ID"
+              - column:
+                  name: failure_reason
+                  type: VARCHAR(256)
+                  remarks: "执行失败原因摘要"
+              - column:
+                  name: deleted
+                  type: SMALLINT
+                  defaultValueNumeric: "0"
+                  constraints:
+                    nullable: false
+                  remarks: "删除标识(0未删除/1已删除)"
+              - column:
+                  name: create_time
+                  type: TIMESTAMP
+                  defaultValueComputed: CURRENT_TIMESTAMP
+                  constraints:
+                    nullable: false
+                  remarks: "创建时间"
+              - column:
+                  name: update_time
+                  type: TIMESTAMP
+                  defaultValueComputed: CURRENT_TIMESTAMP
+                  constraints:
+                    nullable: false
+                  remarks: "更新时间"
+        - sql:
+            sql: "CREATE UNIQUE INDEX uk_stock_beta_decision_portfolio_bar ON torn_stock_beta_decision (portfolio_code, decision_bar_start_time) WHERE deleted = 0"
+
+  # ========== torn_stock_virtual_batch: 放宽FORMAL账本组合名单与正式仓唯一索引以容纳VIP_BETA ==========
+  # 既有迁移不存在batch_status/slot_status值域CHECK约束,无需放宽状态CHECK。
+  # 正式仓两个部分唯一索引的谓词由 portfolio_code IN ('VIP_FORMAL','VIP_ALPHA') 扩宽为包含 'VIP_BETA'。
+  - changeSet:
+      id: widen_stock_virtual_batch_for_vip_beta
+      author: Bai
+      changes:
+        - sql:
+            sql: "ALTER TABLE torn_stock_virtual_batch DROP CONSTRAINT IF EXISTS ck_stock_virtual_batch_formal_portfolio_code"
+        - sql:
+            sql: "ALTER TABLE torn_stock_virtual_batch ADD CONSTRAINT ck_stock_virtual_batch_formal_portfolio_code CHECK (ledger_type <> 'FORMAL' OR portfolio_code IN ('VIP_FORMAL', 'VIP_ALPHA', 'VIP_BETA'))"
+        - sql:
+            sql: "DROP INDEX IF EXISTS uk_stock_virtual_batch_formal_portfolio_stock"
+        - sql:
+            sql: "CREATE UNIQUE INDEX uk_stock_virtual_batch_formal_portfolio_stock ON torn_stock_virtual_batch (portfolio_code, stocks_id) WHERE ledger_type = 'FORMAL' AND portfolio_code IN ('VIP_FORMAL', 'VIP_ALPHA', 'VIP_BETA') AND batch_status IN ('ENTRY_PENDING','OPEN','DATA_STALE','EXIT_PENDING','DATA_STALE_EXIT') AND deleted = 0"
+        - sql:
+            sql: "DROP INDEX IF EXISTS uk_stock_virtual_batch_formal_portfolio_slot"
+        - sql:
+            sql: "CREATE UNIQUE INDEX uk_stock_virtual_batch_formal_portfolio_slot ON torn_stock_virtual_batch (portfolio_code, slot_id) WHERE ledger_type = 'FORMAL' AND portfolio_code IN ('VIP_FORMAL', 'VIP_ALPHA', 'VIP_BETA') AND batch_status IN ('ENTRY_PENDING','OPEN','DATA_STALE','EXIT_PENDING','DATA_STALE_EXIT') AND slot_id IS NOT NULL AND deleted = 0"
+
+  # ========== torn_stock_notice_audit: 新增β切换公告幂等部分唯一索引 ==========
+  # 既有 ck_notice_batch_id 仅约束 BUY/SELL 必须带 batch_id,不阻断 BETA_ENTRY/BETA_REBALANCE/BETA_CUTOVER;
+  # 既有 ck_notice_summary_date 仅约束 DAILY_SUMMARY 必须带 summary_date,自包含无批次的 BETA_CUTOVER 语义兼容。
+  - changeSet:
+      id: add_beta_cutover_notice_unique_index
+      author: Bai
+      changes:
+        - sql:
+            sql: "CREATE UNIQUE INDEX uk_stock_notice_audit_beta_cutover ON torn_stock_notice_audit (summary_date, notice_type) WHERE notice_type = 'BETA_CUTOVER' AND deleted = 0"
+
+  # ========== sys_setting: β策略开关注入(幂等,不覆盖已有人工值) ==========
+  - changeSet:
+      id: insert_vip_stock_beta_settings
+      author: Bai
+      changes:
+        - sql:
+            sql: "SELECT setval('sys_setting_id_seq', GREATEST((SELECT COALESCE(MAX(id), 0) FROM sys_setting), 1), true)"
+        - sql:
+            sql: "INSERT INTO sys_setting (setting_key, setting_value) VALUES ('VIP_STOCK_BETA_ENABLED', 'false') ON CONFLICT (setting_key) DO NOTHING"
+        - sql:
+            sql: "INSERT INTO sys_setting (setting_key, setting_value) VALUES ('VIP_STOCK_BETA_CUTOVER_TIME', '2027-01-01 08:00:00') ON CONFLICT (setting_key) DO NOTHING"
+        - sql:
+            sql: "INSERT INTO sys_setting (setting_key, setting_value) VALUES ('VIP_STOCK_ALPHA_RETIRED', 'false') ON CONFLICT (setting_key) DO NOTHING"

@@ -10,7 +10,7 @@ import java.util.Set;
  * 股票批次状态枚举 - 描述组合中单个批次的生命周期状态
  *
  * @author Bai
- * @version 1.2.12
+ * @version 1.10.0
  * @since 2026.07.24
  */
 @Getter
@@ -60,6 +60,10 @@ public enum StockBatchStatusEnum {
      * 盈利换仓退出关闭
      */
     CLOSED_ROTATION("CLOSED_ROTATION", "盈利换仓退出关闭"),
+    /**
+     * 策略退役平仓 - 策略退役时按退役退出价结算关闭,属于终态且不可再被活跃查询命中
+     */
+    CLOSED_RETIRED("CLOSED_RETIRED", "策略退役平仓"),
     /**
      * 系统管理关闭
      */

@@ -20,7 +20,7 @@ import java.util.stream.Collectors;
  * <p>
  * 本类不依赖Spring注入、DAO、时钟或序列号,只消费只读摘要数据并产生固定格式中文文本。
  * 报文按α正式组合、α影子组合的顺序拼接,两段组合字段口径一致;存量正式组合已随旧版退场,
- * 不再出现在日报中。
+ * 不再出现在日报中。切流后的β日报仅渲染"β 正式组合（1槽）"单段,不再拼接已退役的α/影子段。
  * <p>
  * 数值格式固定:
  * <ul>
@@ -31,7 +31,7 @@ import java.util.stream.Collectors;
  * 换行使用 {@link System#lineSeparator()},不触发任何查询或持久化。
  *
  * @author Bai
- * @version 1.6.6
+ * @version 1.10.0
  * @since 2026.08.09
  */
 @Component
@@ -53,6 +53,10 @@ public class StockDailySummaryRenderer {
      * α影子组合区块标题模板(含槽位总数占位符)
      */
     private static final String ALPHA_SHADOW_SECTION_TITLE = "α 影子组合（仅研究 · %d槽）";
+    /**
+     * β正式组合区块标题模板(含槽位总数占位符)
+     */
+    private static final String BETA_SECTION_TITLE = "β 正式组合（%d槽）";
     /**
      * 组合区块模板 - 首参数为已渲染标题,其余参数为该组合的统计值
      */
@@ -100,10 +104,14 @@ public class StockDailySummaryRenderer {
      * @return 中文摘要文本
      */
     public String render(DailySummaryData data) {
-        return String.format(SUMMARY_TITLE_TEMPLATE, data.summaryDate().format(SUMMARY_DATE_FORMATTER))
+        String header = String.format(SUMMARY_TITLE_TEMPLATE, data.summaryDate().format(SUMMARY_DATE_FORMATTER))
                 + System.lineSeparator() + System.lineSeparator()
                 + DISCLAIMER
-                + System.lineSeparator() + System.lineSeparator()
+                + System.lineSeparator() + System.lineSeparator();
+        if (data.beta() != null) {
+            return header + renderSection(sectionTitle(BETA_SECTION_TITLE, data.beta()), data.beta());
+        }
+        return header
                 + renderSection(sectionTitle(ALPHA_SECTION_TITLE, data.alpha()), data.alpha())
                 + System.lineSeparator() + System.lineSeparator()
                 + renderSection(sectionTitle(ALPHA_SHADOW_SECTION_TITLE, data.alphaShadow()), data.alphaShadow());

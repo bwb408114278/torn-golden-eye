@@ -24,7 +24,10 @@ import java.util.*;
 import java.util.stream.Collectors;
 
 /**
- * α正式仓年度结算服务 - 年度边界权益与"累计提取利润"科目的唯一编排入口。
+ * 年度结算服务 - 年度边界权益与"累计提取利润"科目的唯一编排入口。
+ * <p>
+ * 结算目标按年度路由: {@code settleYear <= 2026} 结算 {@code VIP_ALPHA}(α,10B),
+ * {@code settleYear >= 2027} 结算 {@code VIP_BETA}(β,10B),2026年度α年报只读保留、永不被β覆盖。
  *
  * <p>结算口径固定为方案C:只读既有资金与持仓事实,追加式台账,不强制平仓、不发生任何资金划转;
  * 全程禁止写入 {@code torn_stock_portfolio_slot}、{@code torn_stock_virtual_batch} 与行情表。
@@ -40,7 +43,7 @@ import java.util.stream.Collectors;
  * </ol>
  *
  * @author Bai
- * @version 1.6.6
+ * @version 1.10.0
  * @since 2026.10.01
  */
 @Slf4j
@@ -51,6 +54,18 @@ public class StockAnnualSettlementService {
      * 结算口径版本
      */
     public static final String RULE_VERSION = "1.0.0";
+    /**
+     * β正式组合首个结算年度(含): 该年度起年度结算路由至VIP_BETA。
+     */
+    public static final int BETA_FIRST_SETTLE_YEAR = 2027;
+    /**
+     * α策略展示名。
+     */
+    private static final String STRATEGY_DISPLAY_ALPHA = "α";
+    /**
+     * β策略展示名。
+     */
+    private static final String STRATEGY_DISPLAY_BETA = "β";
     /**
      * 降级原因最大长度(与台账列宽一致)
      */
@@ -75,6 +90,21 @@ public class StockAnnualSettlementService {
     private final StockAnnualSettlementNoticeService noticeService;
 
     /**
+     * 按被结算年度解析结算目标: 2026及以前为α正式组合,2027及以后为β正式组合。
+     *
+     * @param settleYear 被结算的自然年
+     * @return 结算目标(组合编码、初始资金、策略展示名)
+     */
+    public static SettlementTarget resolveTarget(int settleYear) {
+        if (settleYear >= BETA_FIRST_SETTLE_YEAR) {
+            return new SettlementTarget(StockPortfolioService.VIP_BETA_PORTFOLIO_CODE,
+                    StockPortfolioService.VIP_BETA_INITIAL_CASH, STRATEGY_DISPLAY_BETA);
+        }
+        return new SettlementTarget(StockPortfolioService.VIP_ALPHA_PORTFOLIO_CODE,
+                StockPortfolioService.VIP_ALPHA_INITIAL_CASH, STRATEGY_DISPLAY_ALPHA);
+    }
+
+    /**
      * 结算指定自然年并产出待投递的年度报告。
      * <p>
      * 全部门禁与写入在同一短事务内完成:只写本公司的新台账行与年度报告PENDING通知行,
@@ -86,11 +116,12 @@ public class StockAnnualSettlementService {
      */
     @Transactional
     public AnnualSettlementOutcome settle(int settleYear, LocalDateTime businessNow) {
-        String portfolioCode = StockPortfolioService.VIP_ALPHA_PORTFOLIO_CODE;
+        SettlementTarget settlementTarget = resolveTarget(settleYear);
+        String portfolioCode = settlementTarget.portfolioCode();
         LocalDateTime boundaryTime = LocalDateTime.of(settleYear + 1, 1, 1, 0, 0);
         LocalDateTime boundaryBarStart = boundaryTime.minusMinutes(Stock15mBarBuildService.BUCKET_MINUTES);
-        SettlementTarget target = new SettlementTarget(portfolioCode, settleYear, boundaryTime, boundaryBarStart,
-                businessNow);
+        SettlementAttempt target = new SettlementAttempt(settlementTarget, settleYear, boundaryTime,
+                boundaryBarStart, businessNow);
 
         TornStockPortfolioAnnualSettlementDO existing = settlementDAO.selectByBusinessKey(
                 portfolioCode, settleYear, RULE_VERSION);
@@ -140,7 +171,7 @@ public class StockAnnualSettlementService {
             return null;
         }
 
-        SettlementResult result = calculator.calculate(new SettlementInput(StockPortfolioService.VIP_ALPHA_INITIAL_CASH,
+        SettlementResult result = calculator.calculate(new SettlementInput(target.initialCash(),
                 cumulativeBefore, equityResult.equity(), sumAvailableCash(slots), sumReservedCash(slots),
                 firstEntryDate, settleYear, boundaryTime));
         TornStockPortfolioAnnualSettlementDO computed = buildSettledRow(target, result, equityResult,
@@ -157,7 +188,7 @@ public class StockAnnualSettlementService {
      * @param existing 既有台账行,可为空
      * @return 无需继续结算返回true
      */
-    private boolean isFinished(SettlementTarget target, TornStockPortfolioAnnualSettlementDO existing) {
+    private boolean isFinished(SettlementAttempt target, TornStockPortfolioAnnualSettlementDO existing) {
         if (existing == null) {
             return false;
         }
@@ -184,7 +215,7 @@ public class StockAnnualSettlementService {
      * @param existing 既有台账行,可为空
      * @return 已完成的边界轮次;未通过时已落降级状态并返回null
      */
-    private TornStockMarketRoundDO requireCompletedBoundaryRound(SettlementTarget target,
+    private TornStockMarketRoundDO requireCompletedBoundaryRound(SettlementAttempt target,
                                                                  TornStockPortfolioAnnualSettlementDO existing) {
         TornStockMarketRoundDO round = roundDAO.selectByRoundTime(target.boundaryBarStart());
         String roundStatus = round == null ? null : round.getRoundStatus();
@@ -209,7 +240,7 @@ public class StockAnnualSettlementService {
      * @param boundaryRound 已完成的边界桶轮次
      * @return 通过返回true;未通过时已落降级状态并返回false
      */
-    private boolean passNoPostBoundaryChangeGate(SettlementTarget target,
+    private boolean passNoPostBoundaryChangeGate(SettlementAttempt target,
                                                  TornStockPortfolioAnnualSettlementDO existing,
                                                  List<TornStockPortfolioSlotDO> slots,
                                                  TornStockMarketRoundDO boundaryRound) {
@@ -269,7 +300,7 @@ public class StockAnnualSettlementService {
      * @param firstEntryYear 首笔α批次入场日的自然年(不做年度钳制)
      * @return 累计已提取;上一年度未结算或年度断链时返回null(已落BLOCKED_PRIOR_YEAR)
      */
-    private BigDecimal resolveCumulativeBefore(SettlementTarget target,
+    private BigDecimal resolveCumulativeBefore(SettlementAttempt target,
                                                TornStockPortfolioAnnualSettlementDO existing,
                                                int firstEntryYear) {
         TornStockPortfolioAnnualSettlementDO prior = settlementDAO.selectLatestSettledBefore(
@@ -365,7 +396,7 @@ public class StockAnnualSettlementService {
      * @param cumulativeBefore  本次结算前累计已提取
      * @return 待落库的台账行
      */
-    private TornStockPortfolioAnnualSettlementDO buildSettledRow(SettlementTarget target, SettlementResult result,
+    private TornStockPortfolioAnnualSettlementDO buildSettledRow(SettlementAttempt target, SettlementResult result,
                                                                  PortfolioEquityCalculator.EquityResult equityResult,
                                                                  int openPositionCount,
                                                                  LocalDateTime boundaryBarStart,
@@ -378,7 +409,7 @@ public class StockAnnualSettlementService {
         row.setBoundaryTime(target.boundaryTime());
         row.setBoundaryBarStartTime(boundaryBarStart);
         row.setBoundaryBarDigest(buildBoundaryBarDigest(boundaryBars));
-        row.setInitialCash(StockPortfolioService.VIP_ALPHA_INITIAL_CASH);
+        row.setInitialCash(target.initialCash());
         row.setOpeningEquity(result.openingEquity());
         row.setClosingMarketValue(result.closingMarketValue());
         row.setClosingEquity(equityResult.equity());
@@ -423,7 +454,7 @@ public class StockAnnualSettlementService {
      * @param openPositionStocks 边界开放持仓股票简称
      * @return 待投递的年度报告;金额写入后无法回读时为null
      */
-    private AnnualSettlementOutcome persistSettled(SettlementTarget target,
+    private AnnualSettlementOutcome persistSettled(SettlementAttempt target,
                                                    TornStockPortfolioAnnualSettlementDO computed,
                                                    List<String> openPositionStocks) {
         settlementDAO.upsertSettled(computed, target.businessNow());
@@ -438,7 +469,7 @@ public class StockAnnualSettlementService {
         String reportText = renderer.render(new AnnualReportData(settled.getSettleYear(),
                 Boolean.TRUE.equals(settled.getPartialYear()), coverageStartDate, settled.getCoverageDays(),
                 settled.getYearReturn(), settled.getAnnualizedReturn(), settled.getExtractedAmount(),
-                settled.getCumulativeExtractedAfter()));
+                settled.getCumulativeExtractedAfter(), target.strategyDisplayName()));
         TornStockNoticeAuditDO notice = noticeService.saveOrReusePendingNotice(
                 buildNoticePayload(settled, openPositionStocks), reportText, target.businessNow());
         settlementDAO.updateNoticeById(settled.getId(), notice.getId(), notice.getSendStatus(),
@@ -480,7 +511,7 @@ public class StockAnnualSettlementService {
      * @param status   目标状态(必须为非SETTLED状态)
      * @param reason   降级或阻断原因
      */
-    private void degrade(SettlementTarget target, TornStockPortfolioAnnualSettlementDO existing,
+    private void degrade(SettlementAttempt target, TornStockPortfolioAnnualSettlementDO existing,
                          StockAnnualSettlementStatusEnum status, String reason) {
         String degradeReason = truncate(reason);
         TornStockPortfolioAnnualSettlementDO row = existing;
@@ -522,7 +553,7 @@ public class StockAnnualSettlementService {
      * @param status        降级状态
      * @param degradeReason 降级原因
      */
-    private void logDegrade(SettlementTarget target, StockAnnualSettlementStatusEnum status, String degradeReason) {
+    private void logDegrade(SettlementAttempt target, StockAnnualSettlementStatusEnum status, String degradeReason) {
         if (StockAnnualSettlementStatusEnum.PENDING_BOUNDARY.equals(status)) {
             log.warn("VIP股票年度结算-边界未就绪,等待窗口内重试: portfolioCode={}, settleYear={}, reason={}",
                     target.portfolioCode(), target.settleYear(), degradeReason);
@@ -546,20 +577,60 @@ public class StockAnnualSettlementService {
     }
 
     /**
-     * 年度结算目标(同一结算尝试内不变的边界与业务时间)。
+     * 轻量年度结算目标: 按结算年度路由到α或β正式组合。
      *
-     * @param portfolioCode    组合编码
+     * @param portfolioCode       被结算组合编码(VIP_ALPHA或VIP_BETA)
+     * @param initialCash         该组合报表基准初始资金
+     * @param strategyDisplayName 年报标题使用的策略展示名(α或β)
+     */
+    public record SettlementTarget(
+            String portfolioCode,
+            BigDecimal initialCash,
+            String strategyDisplayName) {
+    }
+
+    /**
+     * 年度结算尝试(同一结算尝试内不变的结算目标、边界与业务时间)。
+     *
+     * @param settlementTarget 结算目标(组合编码、初始资金、策略展示名)
      * @param settleYear       被结算的自然年
      * @param boundaryTime     年度边界时点
      * @param boundaryBarStart 边界行情桶起点
      * @param businessNow      业务时间
      */
-    private record SettlementTarget(
-            String portfolioCode,
+    private record SettlementAttempt(
+            SettlementTarget settlementTarget,
             int settleYear,
             LocalDateTime boundaryTime,
             LocalDateTime boundaryBarStart,
             LocalDateTime businessNow) {
+
+        /**
+         * 被结算组合编码。
+         *
+         * @return 组合编码
+         */
+        private String portfolioCode() {
+            return settlementTarget.portfolioCode();
+        }
+
+        /**
+         * 报表基准初始资金。
+         *
+         * @return 初始资金
+         */
+        private BigDecimal initialCash() {
+            return settlementTarget.initialCash();
+        }
+
+        /**
+         * 年报策略展示名。
+         *
+         * @return α或β
+         */
+        private String strategyDisplayName() {
+            return settlementTarget.strategyDisplayName();
+        }
     }
 
     /**
