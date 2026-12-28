@@ -6,15 +6,19 @@ import org.springframework.util.StringUtils;
 import pn.torn.goldeneye.base.exception.BizException;
 import pn.torn.goldeneye.constants.torn.TornConstants;
 import pn.torn.goldeneye.repository.model.torn.TornAuctionDO;
+import pn.torn.goldeneye.repository.model.torn.TornAuctionOngoingDO;
+import pn.torn.goldeneye.repository.model.torn.TornItemsDO;
 import pn.torn.goldeneye.torn.manager.torn.TornItemsManager;
 import pn.torn.goldeneye.utils.CharacterUtils;
 import pn.torn.goldeneye.utils.DateTimeUtils;
+
+import java.time.LocalDateTime;
 
 /**
  * Torn拍卖响应参数
  *
  * @author Bai
- * @version 0.5.0
+ * @version 1.9.9
  * @since 2026.01.13
  */
 @Data
@@ -100,5 +104,98 @@ public class TornAuctionVO {
         }
 
         return auction;
+    }
+
+    /**
+     * 转换为当前在拍挂单持久化对象，兼容无出价时买方为空及物品字典缺失的场景。
+     *
+     * @param itemsManager 物品字典管理器
+     * @param snapshotTime 本轮同步快照时间
+     * @return 在拍挂单对象
+     */
+    public TornAuctionOngoingDO convert2OngoingDO(TornItemsManager itemsManager, LocalDateTime snapshotTime) {
+        TornAuctionOngoingDO ongoing = new TornAuctionOngoingDO();
+        ongoing.setId(this.id);
+        ongoing.setStatus(TornAuctionOngoingDO.STATUS_ONGOING);
+        ongoing.setSellerId(this.seller == null ? 0L : this.seller.getId());
+        ongoing.setSellerName(this.seller == null ? "" : this.seller.getName());
+        if (this.buyer != null) {
+            ongoing.setBuyerId(this.buyer.getId());
+            ongoing.setBuyerName(this.buyer.getName());
+        }
+        ongoing.setEndTime(DateTimeUtils.convertToDateTime(this.timestamp));
+        ongoing.setPrice(this.price);
+        ongoing.setBids(this.bids);
+        ongoing.setSnapshotTime(snapshotTime);
+        fillOngoingItemFields(ongoing, itemsManager);
+        fillOngoingBonuses(ongoing);
+        return ongoing;
+    }
+
+    /**
+     * 填充在拍挂单的物品与面板字段。
+     *
+     * @param ongoing      在拍挂单对象
+     * @param itemsManager 物品字典管理器
+     */
+    private void fillOngoingItemFields(TornAuctionOngoingDO ongoing, TornItemsManager itemsManager) {
+        ongoing.setItemId(this.item.getId());
+        ongoing.setItemName(this.item.getName());
+        ongoing.setItemUid(this.item.getUid());
+        ongoing.setItemType(this.item.getType());
+        ongoing.setItemSubType(this.item.getSubType());
+        ongoing.setWeaponCategory(resolveWeaponCategory(itemsManager));
+        ongoing.setItemRarity(StringUtils.hasText(this.item.getRarity())
+                ? CharacterUtils.capitalFirstLetter(this.item.getRarity())
+                : "None");
+        if (this.item.getStats() != null) {
+            ongoing.setItemDamage(this.item.getStats().getDamage());
+            ongoing.setItemAccuracy(this.item.getStats().getAccuracy());
+            ongoing.setItemArmor(this.item.getStats().getArmor());
+            ongoing.setItemQuality(this.item.getStats().getQuality());
+        }
+    }
+
+    /**
+     * 从本地物品字典解析武器槽位。
+     *
+     * @param itemsManager 物品字典管理器
+     * @return 武器槽位，非武器或字典未命中时返回 null
+     */
+    private String resolveWeaponCategory(TornItemsManager itemsManager) {
+        if (!TornConstants.ITEM_TYPE_WEAPON.equals(this.item.getType()) || itemsManager == null) {
+            return null;
+        }
+        TornItemsDO itemMeta = itemsManager.getMap().get(this.item.getId());
+        return itemMeta == null ? null : itemMeta.getWeaponCategory();
+    }
+
+    /**
+     * 填充在拍挂单的特效字段。
+     *
+     * @param ongoing 在拍挂单对象
+     */
+    private void fillOngoingBonuses(TornAuctionOngoingDO ongoing) {
+        if (CollectionUtils.isEmpty(this.item.getBonuses())) {
+            return;
+        }
+        TornAuctionItemBonusVO first = this.item.getBonuses().getFirst();
+        ongoing.setBonus1Id(first.getId());
+        ongoing.setBonus1Title(first.getTitle());
+        ongoing.setBonus1Value(first.getValue());
+        ongoing.setBonus1Desc(first.getDescription());
+        if (this.item.getBonuses().size() > 2) {
+            throw new BizException("ID为" + this.id + "的拍卖，加成超过2个!");
+        }
+        if (this.item.getBonuses().size() == 2) {
+            TornAuctionItemBonusVO second = this.item.getBonuses().getLast();
+            ongoing.setBonus2Id(second.getId());
+            ongoing.setBonus2Title(second.getTitle());
+            ongoing.setBonus2Value(second.getValue());
+            ongoing.setBonus2Desc(second.getDescription());
+            ongoing.setBonuses(first.getTitle() + "," + second.getTitle());
+            return;
+        }
+        ongoing.setBonuses(first.getTitle());
     }
 }

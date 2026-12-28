@@ -1,6 +1,7 @@
 package pn.torn.goldeneye.configuration;
 
 import lombok.RequiredArgsConstructor;
+import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
@@ -12,6 +13,7 @@ import pn.torn.goldeneye.base.larksuite.LarkSuiteApi;
 import pn.torn.goldeneye.base.torn.TornApi;
 import pn.torn.goldeneye.configuration.property.ProjectProperty;
 import pn.torn.goldeneye.configuration.property.larksuite.LarkSuiteProperty;
+import pn.torn.goldeneye.constants.bot.BotConstants;
 import pn.torn.goldeneye.constants.torn.TornConstants;
 import pn.torn.goldeneye.torn.manager.setting.TornSettingFactionManager;
 import pn.torn.goldeneye.torn.manager.torn.TornApiKeySecurityNoticeManager;
@@ -22,7 +24,7 @@ import java.time.Duration;
  * 通用配置类
  *
  * @author Bai
- * @version 1.9.3
+ * @version 1.9.10
  * @since 2025.07.10
  */
 @Configuration
@@ -39,13 +41,20 @@ public class CommonConfiguration {
     private final ProjectProperty projectProperty;
     private final LarkSuiteProperty larkSuiteProperty;
 
+    /**
+     * 构建机器人实现。
+     *
+     * @param botHttpRequestFactory Bot专用请求工厂(显式连接与读取超时)
+     * @return 机器人实现
+     */
     @Bean
-    public Bot buildHttpBot() {
-        return new BotImpl(serverAddr, serverHttpPort, serverToken, factionManager);
+    public Bot buildHttpBot(@Qualifier("botHttpRequestFactory") ClientHttpRequestFactory botHttpRequestFactory) {
+        return new BotImpl(serverAddr, serverHttpPort, serverToken, factionManager, botHttpRequestFactory);
     }
 
     @Bean
     public TornApi buildTornApi(TornApiKeySecurityNoticeManager apiKeySecurityNoticeManager,
+                                @Qualifier("tornHttpRequestFactory")
                                 ClientHttpRequestFactory tornHttpRequestFactory) {
         return new TornApiImpl(this.apiKeyConfig, apiKeySecurityNoticeManager, tornHttpRequestFactory);
     }
@@ -65,6 +74,23 @@ public class CommonConfiguration {
         ReactorClientHttpRequestFactory factory = new ReactorClientHttpRequestFactory();
         factory.setConnectTimeout(Duration.ofMillis(TornConstants.HTTP_CONNECT_TIMEOUT_MS));
         factory.setReadTimeout(Duration.ofMillis(TornConstants.HTTP_READ_TIMEOUT_MS));
+        return factory;
+    }
+
+    /**
+     * Bot 专用请求工厂:显式声明连接与响应读取超时,避免 NapCat 或其中转上游故障时单次发送无限等待。
+     * <p>
+     * 与 {@link #tornHttpRequestFactory()} 同范式:该类型实现
+     * {@link org.springframework.context.SmartLifecycle},必须作为容器Bean由Spring驱动start/stop,
+     * 禁止在业务类内手工构造。发送等待失败受读取超时约束,发送链按可重发状态回写。
+     *
+     * @return Bot 专用请求工厂
+     */
+    @Bean
+    public ClientHttpRequestFactory botHttpRequestFactory() {
+        ReactorClientHttpRequestFactory factory = new ReactorClientHttpRequestFactory();
+        factory.setConnectTimeout(Duration.ofMillis(BotConstants.HTTP_CONNECT_TIMEOUT_MS));
+        factory.setReadTimeout(Duration.ofMillis(BotConstants.HTTP_READ_TIMEOUT_MS));
         return factory;
     }
 

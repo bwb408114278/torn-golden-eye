@@ -26,10 +26,10 @@ import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.*;
 
 /**
- * α策略日线收盘计算器测试。
+ * α策略日线收盘计算器测试,覆盖收盘计算、共同有效日判定、已结束自然日构建与当日α排名落库。
  *
  * @author Bai
- * @version 1.6.1
+ * @version 1.9.10
  * @since 2026.09.05
  */
 @DisplayName("α策略日线收盘计算器测试")
@@ -209,11 +209,11 @@ class StockAlphaDailyCloseCalculatorTest {
     }
 
     @Test
-    @DisplayName("日线构建_已结束自然日已完整时不扫描bar且不写入")
-    void buildDailyClosesForEndedDay_skipsScanWhenEndedDayComplete() {
+    @DisplayName("日线构建_已结束自然日已完整且已排名时不扫描bar且不写入")
+    void buildDailyClosesForEndedDay_skipsScanWhenEndedDayRanked() {
         when(snapshotDao.selectByDateRange(eq(StockAlphaRuleDefinition.STOCK_UNIVERSE_VERSION),
                 eq(StockAlphaRuleDefinition.RULE_VERSION), any(), any()))
-                .thenReturn(completeWindow(END_DATE));
+                .thenReturn(rankedWindow(END_DATE));
 
         StockAlphaDailyCloseService service = service();
 
@@ -221,6 +221,59 @@ class StockAlphaDailyCloseCalculatorTest {
         assertEquals(0, service.buildDailyClosesForEndedDay(END_DATE.plusDays(1).atTime(0, 15)));
         verifyNoInteractions(barDao);
         verify(snapshotDao, never()).batchInsertIgnoreConflict(any());
+    }
+
+    @Test
+    @DisplayName("日线构建_已结束日首次构建同时落库当日35条α排名快照")
+    void buildDailyClosesForEndedDay_newDay_persistsClosesWithRankings() {
+        when(snapshotDao.selectByDateRange(eq(StockAlphaRuleDefinition.STOCK_UNIVERSE_VERSION),
+                eq(StockAlphaRuleDefinition.RULE_VERSION), any(), any()))
+                .thenReturn(completeWindow(END_DATE.minusDays(1)));
+        when(barDao.selectByStocksAndTimeRange(eq(StockAlphaRuleDefinition.stockUniverse()), any(), any(), any()))
+                .thenReturn(completeDayBars(END_DATE));
+        when(snapshotDao.batchInsertIgnoreConflict(any())).thenReturn(StockAlphaRuleDefinition.MEMBER_COUNT);
+
+        StockAlphaDailyCloseService service = service();
+
+        assertEquals(StockAlphaRuleDefinition.MEMBER_COUNT,
+                service.buildDailyClosesForEndedDay(END_DATE.atTime(23, 45)));
+        ArgumentCaptor<List<TornStockAlphaDailySnapshotDO>> captor = ArgumentCaptor.forClass(List.class);
+        verify(snapshotDao).batchInsertIgnoreConflict(captor.capture());
+        List<TornStockAlphaDailySnapshotDO> written = captor.getValue();
+        assertEquals(StockAlphaRuleDefinition.MEMBER_COUNT, written.size(), "必须一次写入35条快照");
+        assertTrue(written.stream().allMatch(snapshot -> END_DATE.equals(snapshot.getBusinessDate())),
+                "只允许写入该已结束自然日的快照");
+        assertTrue(written.stream().allMatch(snapshot -> snapshot.getR20() != null
+                        && snapshot.getR1() != null && snapshot.getAlphaScore() != null
+                        && snapshot.getRankPosition() != null),
+                "收盘快照必须同时携带r20/r1/alphaScore/rankPosition");
+        assertEquals(1, written.stream().filter(snapshot -> snapshot.getRankPosition() == 1).count(),
+                "排名位置必须唯一且从1开始");
+    }
+
+    @Test
+    @DisplayName("日线构建_已结束日已有收盘但缺排名时不扫描bar且补写35条排名")
+    void buildDailyClosesForEndedDay_completeDayWithoutRanking_persistsRankingsOnly() {
+        when(snapshotDao.selectByDateRange(eq(StockAlphaRuleDefinition.STOCK_UNIVERSE_VERSION),
+                eq(StockAlphaRuleDefinition.RULE_VERSION), any(), any()))
+                .thenReturn(completeWindow(END_DATE));
+        when(snapshotDao.batchInsertIgnoreConflict(any())).thenReturn(StockAlphaRuleDefinition.MEMBER_COUNT);
+
+        StockAlphaDailyCloseService service = service();
+
+        assertEquals(StockAlphaRuleDefinition.MEMBER_COUNT,
+                service.buildDailyClosesForEndedDay(END_DATE.atTime(23, 45)));
+        verifyNoInteractions(barDao);
+        ArgumentCaptor<List<TornStockAlphaDailySnapshotDO>> captor = ArgumentCaptor.forClass(List.class);
+        verify(snapshotDao).batchInsertIgnoreConflict(captor.capture());
+        List<TornStockAlphaDailySnapshotDO> written = captor.getValue();
+        assertEquals(StockAlphaRuleDefinition.MEMBER_COUNT, written.size());
+        assertTrue(written.stream().allMatch(snapshot -> END_DATE.equals(snapshot.getBusinessDate())),
+                "补写排名不得改写其他自然日");
+        assertTrue(written.stream().allMatch(snapshot -> snapshot.getRankPosition() != null
+                        && snapshot.getAlphaScore() != null && snapshot.getR20() != null
+                        && snapshot.getR1() != null),
+                "补写快照必须携带完整排名字段");
     }
 
     @Test
@@ -338,7 +391,39 @@ class StockAlphaDailyCloseCalculatorTest {
     }
 
     /**
-     * 构造截至指定日期的完整窗口快照。
+     * 构造截至指定日期的完整已排名窗口快照。
+     *
+     * @param endDate 窗口结束日期
+     * @return 日线快照
+     */
+    private List<TornStockAlphaDailySnapshotDO> rankedWindow(LocalDate endDate) {
+        List<TornStockAlphaDailySnapshotDO> snapshots = new ArrayList<>();
+        for (LocalDate date = endDate.minusDays(100); !date.isAfter(endDate); date = date.plusDays(1)) {
+            snapshots.addAll(rankedDay(date));
+        }
+        return snapshots;
+    }
+
+    /**
+     * 构造指定自然日的完整已排名快照。
+     *
+     * @param date 自然日
+     * @return 日线快照
+     */
+    private List<TornStockAlphaDailySnapshotDO> rankedDay(LocalDate date) {
+        List<TornStockAlphaDailySnapshotDO> day = completeDay(date);
+        for (int index = 0; index < day.size(); index++) {
+            TornStockAlphaDailySnapshotDO snapshot = day.get(index);
+            snapshot.setR20(new BigDecimal("0.010000"));
+            snapshot.setR1(new BigDecimal("0.020000"));
+            snapshot.setAlphaScore(new BigDecimal("0.500000"));
+            snapshot.setRankPosition(index + 1);
+        }
+        return day;
+    }
+
+    /**
+     * 构造截至指定日期的完整窗口快照(未排名)。
      *
      * @param endDate 窗口结束日期
      * @return 日线快照
@@ -352,7 +437,7 @@ class StockAlphaDailyCloseCalculatorTest {
     }
 
     /**
-     * 构造指定自然日的完整35支成员快照。
+     * 构造指定自然日的完整35支成员快照(未排名)。
      *
      * @param date 自然日
      * @return 日线快照

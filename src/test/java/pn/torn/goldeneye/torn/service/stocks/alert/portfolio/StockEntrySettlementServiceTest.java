@@ -31,7 +31,7 @@ import static org.mockito.Mockito.mockStatic;
  * 股票批次成交结算服务测试，覆盖待买入批次成交/取消/过期和待卖出批次成交的核心逻辑。
  *
  * @author Bai
- * @version 1.6.5
+ * @version 1.10.0
  * @since 2026.07.26
  */
 @DisplayName("股票批次成交结算服务测试")
@@ -315,8 +315,9 @@ class StockEntrySettlementServiceTest {
             assertEquals(ENTRY_PRICE, filled.getInvestedCash());
             mocked.verify(() -> StockPortfolioService.indexSlotsById(any()));
             mocked.verify(() -> StockPortfolioService.checkEntryPriceDeviation(SIGNAL_PRICE, ENTRY_PRICE));
-            // 公共成交组装使用α账本判定: 影子批次必须判定为非α账本后才写入旧版默认规则版本
+            // 公共成交组装使用α/β账本判定: 影子批次须判定为非α且非β账本后才写入旧版默认规则版本
             mocked.verify(() -> StockPortfolioService.isAlphaLedger(batch));
+            mocked.verify(() -> StockPortfolioService.isBetaLedger(batch));
             mocked.verifyNoMoreInteractions();
         }
     }

@@ -29,7 +29,7 @@ import static org.mockito.Mockito.*;
  * α继续持有通知服务测试，验证正式/影子轨道分流、幂等复用与正文固化。
  *
  * @author Bai
- * @version 1.6.6
+ * @version 1.9.10
  * @since 2026.10.01
  */
 @ExtendWith(MockitoExtension.class)
@@ -132,7 +132,7 @@ class StockAlphaHoldNoticeServiceTest {
                 【α股票提醒 · 继续持有】
                 
                 决策日：2026-09-30（08:00 决策 → 08:15 执行桶）
-                当前持仓：CNC（仍在 Top3 内，Top1 未变化）
+                当前持仓：CNC（仍在 Top3 内，本期不换仓）
                 处理：本期不换仓，继续持有原批次。
                 
                 未持有该标的的成员无需操作。""";

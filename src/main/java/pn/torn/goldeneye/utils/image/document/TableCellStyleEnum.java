@@ -4,7 +4,7 @@ package pn.torn.goldeneye.utils.image.document;
  * 表格单元格的有限语义样式。
  *
  * @author Bai
- * @version 1.9.0
+ * @version 1.9.9
  * @since 2026.08.31
  */
 public enum TableCellStyleEnum {
@@ -111,5 +111,21 @@ public enum TableCellStyleEnum {
     /**
      * 连锁OC（8级连锁前置与9、10级）的级别与名称合并格。
      */
-    OC_GROUP_CHAIN
+    OC_GROUP_CHAIN,
+    /**
+     * 拍卖行黄色稀有度数据格。
+     */
+    AUCTION_YELLOW,
+    /**
+     * 拍卖行橙色稀有度数据格。
+     */
+    AUCTION_ORANGE,
+    /**
+     * 拍卖行红色稀有度数据格。
+     */
+    AUCTION_RED,
+    /**
+     * 拍卖行无稀有度（白板）数据格。
+     */
+    AUCTION_NONE
 }

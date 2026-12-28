@@ -9,6 +9,7 @@ import pn.torn.goldeneye.repository.dao.torn.stocks.portfolio.TornStockVirtualBa
 import pn.torn.goldeneye.repository.model.torn.stocks.portfolio.TornStockMarketBar15mDO;
 import pn.torn.goldeneye.repository.model.torn.stocks.portfolio.TornStockPortfolioSlotDO;
 import pn.torn.goldeneye.repository.model.torn.stocks.portfolio.TornStockVirtualBatchDO;
+import pn.torn.goldeneye.torn.service.stocks.alert.beta.config.StockBetaRuntimeGate;
 import pn.torn.goldeneye.torn.service.stocks.alert.market.Stock15mBarBuildService;
 import pn.torn.goldeneye.torn.service.stocks.alert.market.StockMarketClock;
 import pn.torn.goldeneye.torn.service.stocks.alert.portfolio.PortfolioEquityCalculator;
@@ -38,9 +39,12 @@ import java.util.Objects;
  * 两者时间基准不同,不得混淆。存量正式组合已随旧版退场,不再参与日报。
  * <p>
  * 两段组合的开放仓位股票ID合并为一次 {@code selectLatestUsableByStocks} 批量查询,避免按持仓N+1。
+ * <p>
+ * β路由: 当β已启用且摘要日期不早于切流自然日时,仅查询VIP_BETA(1槽)并返回只含β段的摘要;
+ * 摘要日期早于切流自然日(含次日08:10发出的前一自然日日报)仍按原α正式+α影子逻辑查询。
  *
  * @author Bai
- * @version 1.6.6
+ * @version 1.10.0
  * @since 2026.08.09
  */
 @Service
@@ -53,6 +57,7 @@ public class StockDailySummaryQueryService {
     private final StockMarketClock marketClock;
     private final PortfolioEquityCalculator equityCalculator;
     private final DailySummaryMetricsCalculator metricsCalculator;
+    private final StockBetaRuntimeGate betaRuntimeGate;
 
     /**
      * 构建每日摘要数据,包含α正式组合与α影子组合两段。
@@ -62,6 +67,9 @@ public class StockDailySummaryQueryService {
      */
     public DailySummaryData buildSummaryData(LocalDate summaryDate) {
         LocalDateTime generatedAt = marketClock.now();
+        if (isBetaSummaryDate(summaryDate)) {
+            return buildBetaSummaryData(summaryDate, generatedAt);
+        }
         LocalDateTime dayStart = summaryDate.atStartOfDay();
         LocalDateTime dayEnd = summaryDate.plusDays(1).atStartOfDay();
 
@@ -82,6 +90,44 @@ public class StockDailySummaryQueryService {
                         StockPortfolioService.VIP_ALPHA_SHADOW_SLOT_COUNT, context, alphaShadowBatches,
                         virtualBatchDAO.selectAlphaActionBatches(
                                 StockPortfolioService.VIP_ALPHA_SHADOW_PORTFOLIO_CODE, dayStart, dayEnd)));
+    }
+
+    /**
+     * 判断摘要日期是否应路由到β正式组合。
+     * <p>
+     * 条件: β已启用、切流时点合法且摘要日期不早于切流自然日。切流日发出的前一自然日日报
+     * (例如2027-01-01 08:10发出的2026-12-31日报)仍路由α正式+α影子。
+     *
+     * @param summaryDate 摘要日期
+     * @return 应仅查询VIP_BETA返回true
+     */
+    private boolean isBetaSummaryDate(LocalDate summaryDate) {
+        if (!betaRuntimeGate.isBetaEnabled()) {
+            return false;
+        }
+        LocalDateTime cutoverTime = betaRuntimeGate.getCutoverTime();
+        return cutoverTime != null && !summaryDate.isBefore(cutoverTime.toLocalDate());
+    }
+
+    /**
+     * 构建切流后的β正式组合摘要(仅查询VIP_BETA一个组合、1个槽位)。
+     *
+     * @param summaryDate 摘要日期
+     * @param generatedAt 日报生成时点
+     * @return 仅含β段的摘要数据
+     */
+    private DailySummaryData buildBetaSummaryData(LocalDate summaryDate, LocalDateTime generatedAt) {
+        LocalDateTime dayStart = summaryDate.atStartOfDay();
+        LocalDateTime dayEnd = summaryDate.plusDays(1).atStartOfDay();
+        List<TornStockVirtualBatchDO> betaBatches =
+                virtualBatchDAO.selectActiveAlphaBatches(StockPortfolioService.VIP_BETA_PORTFOLIO_CODE);
+        SummaryContext context = new SummaryContext(dayStart, dayEnd, generatedAt,
+                loadLatestBars(List.of(betaBatches), generatedAt));
+        PortfolioSummary beta = buildPortfolio(StockPortfolioService.VIP_BETA_PORTFOLIO_CODE,
+                StockPortfolioService.VIP_BETA_SLOT_COUNT, context, betaBatches,
+                virtualBatchDAO.selectAlphaActionBatches(
+                        StockPortfolioService.VIP_BETA_PORTFOLIO_CODE, dayStart, dayEnd));
+        return new DailySummaryData(summaryDate, null, null, beta);
     }
 
     /**

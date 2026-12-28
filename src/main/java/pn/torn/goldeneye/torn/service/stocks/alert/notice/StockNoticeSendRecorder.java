@@ -7,6 +7,7 @@ import org.springframework.util.CollectionUtils;
 import pn.torn.goldeneye.constants.torn.enums.stocks.portfolio.StockNoticeRebalanceGroupStatusEnum;
 import pn.torn.goldeneye.repository.dao.torn.stocks.portfolio.TornStockNoticeAuditDAO;
 import pn.torn.goldeneye.repository.model.torn.stocks.portfolio.TornStockNoticeAuditDO;
+import pn.torn.goldeneye.torn.service.stocks.alert.notice.mention.StockNoticeDeliverySnapshot;
 import pn.torn.goldeneye.torn.service.stocks.alert.notice.rebalance.RebalanceGroupWriteResult;
 
 import java.time.LocalDateTime;
@@ -21,7 +22,8 @@ import java.util.UUID;
  * 普通通知与α换仓关联组共用本记录器,保证"数据库级领取""冻结行数必须完整""回写必须绑定领取标识"
  * 的口径只有一套实现:
  * <ul>
- *   <li>领取:只有PENDING/FAILED_RETRYABLE且未达3次总尝试上限的通知可被领取,领取即累计一次尝试;
+ *   <li>领取:只有PENDING/FAILED_RETRYABLE且未达288次总尝试上限的通知可被领取,可重发通知还必须距上次
+ *       尝试已满5分钟(失败后每5分钟自动重发,约24小时兜底),领取即累计一次尝试;
  *       领取行数不足时释放本次领取并禁止调用Bot,避免重复消息</li>
  *   <li>冻结:只能冻结本领取者持有的SENDING通知,冻结UPDATE行数不等于通知数时禁止调用Bot</li>
  *   <li>回写:状态与领取标识必须同时匹配,旧领取者不能覆盖新状态;失败未达上限写FAILED_RETRYABLE
@@ -35,7 +37,7 @@ import java.util.UUID;
  * 也不允许同一流程出现两个不同瞬间的业务时间。
  *
  * @author Bai
- * @version 1.6.1
+ * @version 1.10.0
  * @since 2026.09.12
  */
 @Slf4j
@@ -43,12 +45,19 @@ import java.util.UUID;
 @RequiredArgsConstructor
 public class StockNoticeSendRecorder {
     /**
-     * 每条通知的总尝试次数上限(首次1次 + 自动重发2次)。
+     * 每条通知的总尝试次数上限(首次1次 + 每5分钟自动重发287次,约24小时兜底)。
      * <p>
      * 领取、失败回写与租约恢复的SQL使用同一上限值,修改时必须同步
      * {@code TornStockNoticeAuditMapper.xml} 中的判断。
      */
-    public static final int MAX_SEND_ATTEMPTS = 3;
+    public static final int MAX_SEND_ATTEMPTS = 288;
+    /**
+     * 发送失败后的自动重发间隔(分钟)。
+     * <p>
+     * 距上次尝试未满该间隔的FAILED_RETRYABLE通知不会被再次领取,避免失败后立即重试耗尽尝试次数;
+     * 领取SQL与本常量使用同一间隔口径。
+     */
+    public static final long RETRY_INTERVAL_MINUTES = 5;
     /**
      * α换仓关联组必须包含的腿数(一条SELL腿 + 一条BUY腿)。
      */
@@ -72,6 +81,7 @@ public class StockNoticeSendRecorder {
      * <p>
      * 领取行数必须完整等于期望通知数:行数不足说明存在其他发送流程已持有的通知,
      * 本条消息禁止发送,并把本次已领到的通知释放回可重发状态,避免通知停留在SENDING。
+     * 距上次尝试未满 {@link #RETRY_INTERVAL_MINUTES} 分钟的FAILED_RETRYABLE通知不参与本次领取。
      *
      * @param noticeIds   待领取通知ID列表
      * @param claimToken  本次领取标识
@@ -82,7 +92,8 @@ public class StockNoticeSendRecorder {
         if (CollectionUtils.isEmpty(noticeIds)) {
             return false;
         }
-        int claimed = noticeAuditDao.claimByIds(noticeIds, claimToken, businessNow);
+        LocalDateTime retryBefore = businessNow.minusMinutes(RETRY_INTERVAL_MINUTES);
+        int claimed = noticeAuditDao.claimByIds(noticeIds, claimToken, businessNow, retryBefore);
         if (claimed != noticeIds.size()) {
             log.warn("股票通知发送-领取行数不足,禁止调用Bot: claimed={}, expected={}", claimed, noticeIds.size());
             releaseClaim(claimToken, businessNow);
@@ -95,7 +106,7 @@ public class StockNoticeSendRecorder {
      * 以换仓关联标识为单位原子领取α换仓关联组的两腿。
      * <p>
      * α换仓两腿必须以关联组为单位领取,不能只领取一条腿;组边界不完整(缺腿、重复腿、
-     * 已SENT腿或已达上限腿)时数据库更新0行,本方法释放本次领取并禁止调用Bot。
+     * 已SENT腿、已达上限腿或距上次尝试未满重发间隔腿)时数据库更新0行,本方法释放本次领取并禁止调用Bot。
      *
      * @param rebalanceAssociationId 换仓关联标识
      * @param expectedLegCount       本次预计可发送的腿数
@@ -109,7 +120,9 @@ public class StockNoticeSendRecorder {
             return RebalanceGroupWriteResult.of(REBALANCE_LEG_COUNT, 0,
                     StockNoticeRebalanceGroupStatusEnum.SENDING);
         }
-        int claimed = noticeAuditDao.claimByRebalanceAssociationId(rebalanceAssociationId, claimToken, businessNow);
+        LocalDateTime retryBefore = businessNow.minusMinutes(RETRY_INTERVAL_MINUTES);
+        int claimed = noticeAuditDao.claimByRebalanceAssociationId(rebalanceAssociationId, claimToken,
+                businessNow, retryBefore);
         RebalanceGroupWriteResult result = RebalanceGroupWriteResult.of(
                 expectedLegCount, claimed, StockNoticeRebalanceGroupStatusEnum.SENDING);
         if (!result.complete()) {
@@ -166,6 +179,56 @@ public class StockNoticeSendRecorder {
                                  LocalDateTime frozenAt,
                                  String claimToken,
                                  LocalDateTime businessNow) {
+        return doFreezePayload(noticeById, noticeIds, claimToken, businessNow,
+                originalPayload -> StockNoticePayloadCanonicalizer.mergeAndCanonicalize(
+                        originalPayload, messageText, frozenAt));
+    }
+
+    /**
+     * 在发送前逐条冻结最终消息载荷与冻结投递快照(正文 + @QQ号列表)。
+     * <p>
+     * 与纯文本重载共用同一冻结核心:复制创建时业务payload全部字段,额外显式写入冻结的
+     * {@code atQqIds}整数数组,规范化后计算哈希;冻结UPDATE行数必须等于通知数,否则返回false
+     * 并由调用方停止发送。自动重发复用首次冻结的正文与@名单,不得重新查询订阅关系。
+     *
+     * @param noticeById  通知ID索引
+     * @param noticeIds   待冻结的通知ID列表
+     * @param delivery    冻结投递快照(正文与归一化@QQ号列表)
+     * @param frozenAt    首次冻结时间
+     * @param claimToken  本次领取标识
+     * @param businessNow 本次发送编排的统一业务时间
+     * @return 冻结成功(更新行数等于通知数)返回true;投递快照为空或更新行数不符返回false
+     */
+    public boolean freezePayload(Map<Long, TornStockNoticeAuditDO> noticeById,
+                                 List<Long> noticeIds,
+                                 StockNoticeDeliverySnapshot delivery,
+                                 LocalDateTime frozenAt,
+                                 String claimToken,
+                                 LocalDateTime businessNow) {
+        if (delivery == null) {
+            log.error("股票通知发送-冻结投递快照为空,无法冻结payload");
+            return false;
+        }
+        return doFreezePayload(noticeById, noticeIds, claimToken, businessNow,
+                originalPayload -> StockNoticePayloadCanonicalizer.mergeAndCanonicalize(
+                        originalPayload, delivery, frozenAt));
+    }
+
+    /**
+     * 通知最终payload冻结的共用实现:逐条合并、规范化并计算哈希,再以数据库行数校验完整性。
+     *
+     * @param noticeById  通知ID索引
+     * @param noticeIds   待冻结的通知ID列表
+     * @param claimToken  本次领取标识
+     * @param businessNow 本次发送编排的统一业务时间
+     * @param payloadMerger 单条原始payload的合并策略
+     * @return 冻结成功(更新行数等于通知数)返回true;否则false
+     */
+    private boolean doFreezePayload(Map<Long, TornStockNoticeAuditDO> noticeById,
+                                    List<Long> noticeIds,
+                                    String claimToken,
+                                    LocalDateTime businessNow,
+                                    PayloadMerger payloadMerger) {
         if (CollectionUtils.isEmpty(noticeIds)) {
             return true;
         }
@@ -176,8 +239,7 @@ public class StockNoticeSendRecorder {
                 log.error("股票通知发送-通知不存在,无法冻结payload: noticeId={}", noticeId);
                 return false;
             }
-            String finalPayload = StockNoticePayloadCanonicalizer.mergeAndCanonicalize(
-                    notice.getPayloadSnapshot(), messageText, frozenAt);
+            String finalPayload = payloadMerger.merge(notice.getPayloadSnapshot());
             commands.add(new NoticePayloadFinalizeCommand(
                     noticeId, finalPayload, StockNoticePayloadCanonicalizer.sha256(finalPayload), claimToken));
         }
@@ -223,7 +285,7 @@ public class StockNoticeSendRecorder {
     /**
      * 将本次领取成功的通知标记为发送失败并记录实际错误信息。
      * <p>
-     * 未达3次总尝试上限写入FAILED_RETRYABLE,由后续调度自动重发;达到上限写入FAILED_FINAL终态,
+     * 未达288次总尝试上限写入FAILED_RETRYABLE,由后续调度每5分钟自动重发;达到上限写入FAILED_FINAL终态,
      * 不再自动发送。回写必须同时匹配SENDING状态与领取标识。回写异常时通知停留SENDING,
      * 由领取租约超时按"结果未知"恢复为可重发状态,不等待人工审核。
      *
@@ -473,5 +535,19 @@ public class StockNoticeSendRecorder {
          * @return 实际更新行数
          */
         int execute();
+    }
+
+    /**
+     * 单条通知原始业务payload的合并策略。
+     */
+    @FunctionalInterface
+    private interface PayloadMerger {
+        /**
+         * 将原始业务payload合并为最终冻结payload。
+         *
+         * @param originalPayload 创建时业务payload JSON文本
+         * @return 合并后的规范化payload JSON文本
+         */
+        String merge(String originalPayload);
     }
 }

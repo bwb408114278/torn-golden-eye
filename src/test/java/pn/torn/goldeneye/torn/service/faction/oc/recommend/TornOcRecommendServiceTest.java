@@ -16,6 +16,7 @@ import pn.torn.goldeneye.repository.model.faction.oc.TornFactionOcUserDO;
 import pn.torn.goldeneye.repository.model.setting.TornSettingOcSlotDO;
 import pn.torn.goldeneye.repository.model.user.TornUserDO;
 import pn.torn.goldeneye.torn.manager.faction.crime.recommend.TornOcRecommendManager;
+import pn.torn.goldeneye.torn.manager.setting.TornSettingOcReassignManager;
 import pn.torn.goldeneye.torn.model.faction.crime.recommend.*;
 import pn.torn.goldeneye.torn.service.faction.oc.recommend.metric.OcYieldEstimatorRegistry;
 import pn.torn.goldeneye.torn.service.faction.oc.recommend.metric.flow.OcFlowMarginService;
@@ -36,7 +37,7 @@ import static org.mockito.Mockito.*;
  * OC推荐服务测试：覆盖严格准入、新队准备时间、同OC多空位与推荐基线过滤。
  *
  * @author Bai
- * @version 1.9.5
+ * @version 1.9.7
  * @since 2026.06.29
  */
 @ExtendWith(MockitoExtension.class)
@@ -57,6 +58,8 @@ class TornOcRecommendServiceTest {
     private TornFactionOcSlotDAO ocSlotDao;
     @Mock
     private TornFactionOcUserDAO ocUserDao;
+    @Mock
+    private TornSettingOcReassignManager ocReassignManager;
 
     private final OcRecommendRanker ranker = new OcRecommendRanker(new OcScarcityEstimator());
     private final OcFlowMarginService flowMarginService = mock(OcFlowMarginService.class,
@@ -75,7 +78,7 @@ class TornOcRecommendServiceTest {
     @BeforeEach
     void setUp() {
         recommendService = new TornOcRecommendService(ocRecommendManager, yieldEstimatorRegistry,
-                flowMarginService, ranker, ocDao, ocSlotDao, ocUserDao);
+                flowMarginService, ranker, ocDao, ocSlotDao, ocUserDao, ocReassignManager);
 
         user = new TornUserDO();
         user.setId(USER_ID);
@@ -100,7 +103,7 @@ class TornOcRecommendServiceTest {
     }
 
     @Test
-    @DisplayName("大锅饭名单外的OC也能进入推荐结果")
+    @DisplayName("没有大锅饭候选时名单外OC也能进入推荐结果")
     void recommend_shouldIncludeOcOutsideReassignRoster() {
         stubQuery(List.of(breakBankOc), List.of(breakBankSlot));
         stubEstimates(Map.of(2L, estimate(300_000_000L, 6)));
@@ -111,6 +114,48 @@ class TornOcRecommendServiceTest {
         assertThat(result.getFirst().getOcName()).isEqualTo(OC_BREAK_BANK);
         assertThat(result.getFirst().getRecommendScore()).isNotNull();
         assertThat(result.getFirst().getRecommendScore().signum()).isNotNegative();
+    }
+
+    @Test
+    @DisplayName("存在大锅饭候选时已停转低等级OC也不进入推荐")
+    void recommend_shouldOnlyUseReassignCandidatesWhenAvailable() {
+        TornFactionOcDO lowRankOc = buildOc(3L, "Smoke and Wing Mirrors", 3, LocalDateTime.now().minusDays(1));
+        TornFactionOcSlotDO lowRankSlot = buildEmptySlot(31L, 3L, "Car Thief#1");
+        stubQuery(List.of(lowRankOc, breakBankOc), List.of(lowRankSlot, breakBankSlot));
+        stubEstimates(Map.of(2L, estimate(300_000_000L, 6), 3L, estimate(30_000_000L, 4)));
+        when(ocReassignManager.getRotationOcNames(FACTION_HP)).thenReturn(List.of(OC_BREAK_BANK));
+
+        List<OcRecommendationVO> result = recommendService.recommendOcForUser(user, 3, null);
+
+        assertThat(result).extracting(OcRecommendationVO::getOcId).containsOnly(2L);
+    }
+
+    @Test
+    @DisplayName("大锅饭岗位能力不足时向下探索其他OC")
+    void recommend_shouldFallbackWhenReassignCandidateIsIneligible() {
+        TornFactionOcDO lowRankOc = buildOc(3L, "Smoke and Wing Mirrors", 3, LocalDateTime.now().minusDays(1));
+        TornFactionOcSlotDO lowRankSlot = buildEmptySlot(31L, 3L, "Car Thief#1");
+        stubQuery(List.of(lowRankOc, breakBankOc), List.of(lowRankSlot, breakBankSlot));
+        stubEstimates(Map.of(2L, estimate(300_000_000L, 6), 3L, estimate(30_000_000L, 4)));
+        when(ocReassignManager.getRotationOcNames(FACTION_HP)).thenReturn(List.of(OC_BREAK_BANK));
+        when(ocRecommendManager.resolveEligibility(anyLong(), eq(breakBankOc), any(), anyList()))
+                .thenReturn(new OcSlotEligibility(slotSetting, null));
+
+        List<OcRecommendationVO> result = recommendService.recommendOcForUser(user, 3, null);
+
+        assertThat(result).extracting(OcRecommendationVO::getOcId).containsOnly(3L);
+    }
+
+    @Test
+    @DisplayName("未开动非大锅饭当前队不阻挡跳到大锅饭岗位")
+    void recommend_shouldIgnoreNonReassignBaselineWhenReassignCandidateExists() {
+        stubQuery(List.of(aceOc, breakBankOc), List.of(breakBankSlot));
+        stubEstimates(Map.of(1L, estimate(500_000_000L, 5), 2L, estimate(100_000_000L, 6)));
+        when(ocReassignManager.getRotationOcNames(FACTION_HP)).thenReturn(List.of(OC_BREAK_BANK));
+
+        List<OcRecommendationVO> result = recommendService.recommendOcForUser(user, 3, joinedOc);
+
+        assertThat(result).extracting(OcRecommendationVO::getOcId).containsOnly(2L);
     }
 
     @Test
@@ -174,7 +219,7 @@ class TornOcRecommendServiceTest {
     @Test
     @DisplayName("低于当前岗位推荐评分的候选被过滤")
     void recommend_shouldFilterCandidatesBelowCurrentBaseline() {
-        // 同队换岗不参与基线过滤，因此本用例只留其他OC的空位来验证「低于基线即过滤」
+        // 本用例只留其他OC的空位，隔离验证跨队候选的「低于基线即过滤」
         stubQuery(List.of(aceOc, breakBankOc), List.of(breakBankSlot));
         stubEstimates(Map.of(1L, estimate(500_000_000L, 5), 2L, estimate(100_000_000L, 6)));
 
@@ -198,18 +243,35 @@ class TornOcRecommendServiceTest {
     }
 
     @Test
-    @DisplayName("已有进度的成员只返回当前OC内的可换岗位")
-    void recommend_shouldOnlyReturnCurrentOcWhenProgressExists() {
+    @DisplayName("同队换岗腾空原岗判优，共享DO不变且理由不写等待时间")
+    void recommend_shouldEvaluatePositionChangeAgainstVacatedBaseline() {
         aceSlot.setProgress(BigDecimal.ONE);
+        aceSlot.setPassRate(80);
         TornFactionOcSlotDO aceEmptySlot = buildEmptySlot(11L, 1L, "Engineer#2");
         stubQuery(List.of(aceOc, breakBankOc), List.of(aceEmptySlot, breakBankSlot));
+        when(ocSlotDao.queryListByOc(anyList())).thenReturn(List.of(aceSlot, aceEmptySlot));
         stubEstimates(Map.of(1L, estimate(300_000_000L, 5), 2L, estimate(300_000_000L, 6)));
         stubSlotRequirementByPosition(OC_ACE, 9);
+        when(flowMarginService.apply(anyList(), anyLong(), anyList(), anyList(), anyMap())).thenAnswer(invocation -> {
+            List<TornFactionOcSlotDO> marginSlots = invocation.getArgument(3);
+            assertThat(marginSlots).filteredOn(slot -> slot.getId().equals(aceSlot.getId())).singleElement()
+                    .satisfies(slot -> {
+                        assertThat(slot.getUserId()).isNull();
+                        assertThat(slot.getPassRate()).isNull();
+                    });
+            List<OcRecommendCandidate> input = invocation.getArgument(0);
+            return input.stream().map(candidate -> candidate.withMarginalValue(
+                    candidate.slot().getId().equals(aceEmptySlot.getId()) ? BigDecimal.ONE : BigDecimal.ZERO)).toList();
+        });
 
         List<OcRecommendationVO> result = recommendService.recommendOcForUser(user, 3, joinedOc);
 
-        assertThat(result).isNotEmpty();
         assertThat(result).extracting(OcRecommendationVO::getOcId).containsOnly(1L);
+        assertThat(result.getFirst().getReason()).isEqualTo("队内换岗、高成功率");
+        assertThat(aceSlot.getUserId()).isEqualTo(USER_ID);
+        assertThat(aceSlot.getPassRate()).isEqualTo(80);
+        verify(ocRecommendManager).buildPositionChangeReason(80);
+        verify(ocRecommendManager, never()).buildRecommendReason(any(), anyInt());
     }
 
     @Test
@@ -252,12 +314,21 @@ class TornOcRecommendServiceTest {
         stubQuery(List.of(aceOc), List.of(aceEmptySlot));
         stubEstimates(Map.of(1L, estimate(300_000_000L, 5)));
         stubSlotRequirementByPosition(OC_ACE, 9);
+        stubCandidateBetterThanBaseline(aceEmptySlot.getId());
 
         List<OcRecommendationVO> result = recommendService.recommendOcForUser(user, 3, joinedOc);
 
         assertThat(result).hasSize(1);
         assertThat(result.getFirst().getReadyTime()).isEqualTo(originalReadyTime.minusDays(1));
         assertThat(aceOc.getReadyTime()).isEqualTo(originalReadyTime);
+    }
+
+    private void stubCandidateBetterThanBaseline(long candidateSlotId) {
+        when(flowMarginService.apply(anyList(), anyLong(), anyList(), anyList(), anyMap())).thenAnswer(invocation -> {
+            List<OcRecommendCandidate> input = invocation.getArgument(0);
+            return input.stream().map(candidate -> candidate.withMarginalValue(
+                    candidate.slot().getId().equals(candidateSlotId) ? BigDecimal.ONE : BigDecimal.ZERO)).toList();
+        });
     }
 
     private void stubQuery(List<TornFactionOcDO> recruitOcList, List<TornFactionOcSlotDO> emptySlotList) {
@@ -270,6 +341,7 @@ class TornOcRecommendServiceTest {
                 .thenReturn(new OcSlotEligibility(slotSetting, 80));
         lenient().when(ocRecommendManager.isOcDisabled(anyLong(), any())).thenReturn(false);
         lenient().when(ocRecommendManager.buildRecommendReason(any(), anyInt())).thenReturn("高成功率");
+        lenient().when(ocRecommendManager.buildPositionChangeReason(anyInt())).thenReturn("队内换岗、高成功率");
     }
 
     /**

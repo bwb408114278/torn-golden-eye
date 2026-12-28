@@ -2,16 +2,20 @@ package pn.torn.goldeneye.torn.service.stocks.alert.notice;
 
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import pn.torn.goldeneye.repository.model.torn.stocks.portfolio.TornStockNoticeAuditDO;
+import pn.torn.goldeneye.torn.service.stocks.alert.notice.mention.StockNoticeDeliverySnapshot;
 
 import java.time.LocalDateTime;
+import java.util.Arrays;
+import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.*;
 
 /**
- * 股票通知payload规范化工具测试,验证确定性键序、合并保留业务字段与哈希可复核。
+ * 股票通知payload规范化工具测试,验证确定性键序、合并保留业务字段、冻结投递快照与哈希可复核。
  *
  * @author Bai
- * @version 1.2.12
+ * @version 1.10.0
  * @since 2026.08.02
  */
 @DisplayName("股票通知payload规范化工具测试")
@@ -124,5 +128,75 @@ class StockNoticePayloadCanonicalizerTest {
     void canonicalize_invalidJson_throws() {
         assertThrows(IllegalStateException.class,
                 () -> StockNoticePayloadCanonicalizer.canonicalize("not-json"));
+    }
+
+    @Test
+    @DisplayName("冻结投递快照合并_保留业务字段并显式写入messageText_atQqIds整数数组与frozenAt")
+    void mergeAndCanonicalize_deliverySnapshot_writesFrozenDeliveryFields() {
+        String original = "{\"noticeType\":\"BETA_ENTRY\",\"portfolioCode\":\"VIP_BETA\",\"decisionId\":77,"
+                + "\"batchId\":101,\"closedBatchId\":null,\"sameStockAsRetiredAlpha\":false}";
+        LocalDateTime frozenAt = LocalDateTime.of(2026, 12, 25, 8, 15, 3);
+        StockNoticeDeliverySnapshot delivery = new StockNoticeDeliverySnapshot("β最终正文",
+                Arrays.asList(1002L, 1001L, 1002L, -5L, null, 0L));
+
+        String merged = StockNoticePayloadCanonicalizer.mergeAndCanonicalize(original, delivery, frozenAt);
+
+        assertEquals(StockNoticePayloadCanonicalizer.canonicalize(merged), merged, "合并结果必须已规范化");
+        assertTrue(merged.contains("\"noticeType\":\"BETA_ENTRY\""), "业务字段必须保留");
+        assertTrue(merged.contains("\"portfolioCode\":\"VIP_BETA\""));
+        assertTrue(merged.contains("\"decisionId\":77"));
+        assertTrue(merged.contains("\"batchId\":101"));
+        assertTrue(merged.contains("\"closedBatchId\":null"));
+        assertTrue(merged.contains("\"sameStockAsRetiredAlpha\":false"));
+        assertTrue(merged.contains("\"atQqIds\":[1002,1001]"), "atQqIds必须是去重保序的正整数数组");
+        assertTrue(merged.contains("\"frozenAt\":\"2026-12-25T08:15:03\""));
+        assertEquals("β最终正文", StockNoticePayloadReader.readFrozenMessageText(merged));
+        assertEquals(frozenAt, StockNoticePayloadReader.readFrozenAt(merged));
+        assertEquals(List.of(1002L, 1001L), StockNoticePayloadReader.readAtQqIds(merged));
+        assertEquals(delivery, StockNoticePayloadReader.readDeliverySnapshot(merged));
+        assertTrue(StockNoticePayloadReader.isAlreadyFrozen(frozenNotice(merged)));
+    }
+
+    @Test
+    @DisplayName("冻结投递快照合并_无订阅者仍显式写入空atQqIds数组")
+    void mergeAndCanonicalize_deliverySnapshotEmptyAtQqIds_writesEmptyIntegerArray() {
+        LocalDateTime frozenAt = LocalDateTime.of(2026, 12, 25, 8, 15, 3);
+        StockNoticeDeliverySnapshot delivery = new StockNoticeDeliverySnapshot("纯文本β提醒", List.of());
+
+        String merged = StockNoticePayloadCanonicalizer.mergeAndCanonicalize(
+                "{\"noticeType\":\"BETA_REBALANCE\"}", delivery, frozenAt);
+
+        assertTrue(merged.contains("\"atQqIds\":[]"), "无订阅者也必须冻结显式空数组而不是省略字段");
+        assertTrue(StockNoticePayloadReader.readAtQqIds(merged).isEmpty());
+        assertEquals(delivery, StockNoticePayloadReader.readDeliverySnapshot(merged));
+    }
+
+    @Test
+    @DisplayName("旧纯文本合并重载_不新增atQqIds字段保持既有通知冻结结果零改动")
+    void mergeAndCanonicalize_legacyMessageTextOverload_doesNotWriteAtQqIds() {
+        LocalDateTime frozenAt = LocalDateTime.of(2026, 12, 25, 8, 15, 3);
+
+        String merged = StockNoticePayloadCanonicalizer.mergeAndCanonicalize(
+                "{\"noticeType\":\"SELL\",\"batchId\":1}", "旧纯文本", frozenAt);
+
+        assertFalse(merged.contains("\"atQqIds\""), "旧纯文本路径不得被追加新字段");
+        assertEquals("旧纯文本", StockNoticePayloadReader.readFrozenMessageText(merged));
+        assertEquals("{\"batchId\":1,\"frozenAt\":\"2026-12-25T08:15:03\",\"messageText\":\"旧纯文本\","
+                + "\"noticeType\":\"SELL\"}", merged);
+    }
+
+    @Test
+    @DisplayName("冻结投递快照为空_合并抛异常fail-closed")
+    void mergeAndCanonicalize_nullDelivery_throws() {
+        LocalDateTime frozenAt = LocalDateTime.now();
+        assertThrows(IllegalStateException.class,
+                () -> StockNoticePayloadCanonicalizer.mergeAndCanonicalize(
+                        "{\"noticeType\":\"BETA_ENTRY\"}", (StockNoticeDeliverySnapshot) null, frozenAt));
+    }
+
+    private TornStockNoticeAuditDO frozenNotice(String payloadSnapshot) {
+        TornStockNoticeAuditDO notice = new TornStockNoticeAuditDO();
+        notice.setPayloadSnapshot(payloadSnapshot);
+        return notice;
     }
 }

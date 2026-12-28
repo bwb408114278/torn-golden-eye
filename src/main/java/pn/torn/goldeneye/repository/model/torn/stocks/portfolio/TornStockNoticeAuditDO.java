@@ -15,14 +15,15 @@ import java.time.LocalDateTime;
  * <p>
  * 保存正式买卖和每日摘要的中文消息快照、发送领取事实与最终发送结果。
  * 它是最小审计表,不是高可用Outbox实现:不解析NapCat ACK,不建设第二套消息平台;
- * 自动重发在既有通知审计、payload冻结和发送状态下完成,总尝试次数固定3次。
+ * 自动重发在既有通知审计、payload冻结和发送状态下完成,总尝试次数上限288次
+ * (失败后每5分钟重发一次,约24小时兜底)。
  * <p>
  * α换仓的两条通知共享同一{@code rebalanceAssociationId},以{@code rebalanceGroupStatus}表达
  * 一次完整换仓的组级状态:两腿记录必须保持相同值,任何组级领取、成功、失败和异常收敛都必须在
  * 同一次数据库语义内写入两腿,禁止只更新其中一腿后用日志掩盖差异。普通通知的组级字段固定为null。
  *
  * @author Bai
- * @version 1.6.6
+ * @version 1.9.10
  * @since 2026.07.24
  */
 @Data
@@ -78,7 +79,7 @@ public class TornStockNoticeAuditDO extends BaseDO {
      */
     private String sendStatus;
     /**
-     * 发送尝试次数(领取时累计,上限3次,达到上限进入FAILED_FINAL)
+     * 发送尝试次数(领取时累计,上限288次,达到上限进入FAILED_FINAL)
      */
     private Integer sendAttemptCount;
     /**

@@ -5,40 +5,38 @@ import lombok.NoArgsConstructor;
 import pn.torn.goldeneye.repository.model.setting.TornSettingOcSlotDO;
 
 /**
- * DAG空位的固定替补标尺。
+ * DAG空位的推荐标尺。
  *
  * @author Bai
- * @version 1.9.5
+ * @version 1.9.8
  * @since 2026.10.27
  */
 @NoArgsConstructor(access = AccessLevel.NONE)
 public final class OcFlowSubstitutePolicy {
-    private static final int CORE_THRESHOLD = 65;
-    private static final int CORE_DELTA = 5;
-    private static final int PUBLIC_DELTA = 10;
-    private static final int MAX_RATE = 85;
+    /**
+     * 标尺合法取值下界（百分制）
+     */
+    private static final int MIN_BENCHMARK = 0;
+    /**
+     * 标尺合法取值上界（百分制）
+     */
+    private static final int MAX_BENCHMARK = 100;
     private static final double PERCENT = 100.0;
 
     /**
      * 计算具体岗位的替补成功率。
      *
-     * @param requirement 岗位配置，已应用帮派门槛覆盖
-     * @return 0~1的替补成功率；门槛或等级缺失时返回null
+     * @param requirement 岗位配置，读取通用OC维护的推荐标尺
+     * @return 0~1的替补成功率；标尺为空或不在0~100内时返回null
      */
     public static Double substituteRate(TornSettingOcSlotDO requirement) {
-        if (requirement == null || requirement.getPassRate() == null || requirement.getRank() == null) {
+        if (requirement == null || requirement.getBenchmarkPassRate() == null) {
             return null;
         }
-        int threshold = requirement.getPassRate();
-        int rank = requirement.getRank();
-        final int delta;
-        switch (rank) {
-            case 7, 8 -> delta = threshold >= CORE_THRESHOLD ? CORE_DELTA : PUBLIC_DELTA;
-            case 9 -> delta = 0;
-            default -> {
-                return null;
-            }
+        int benchmark = requirement.getBenchmarkPassRate();
+        if (benchmark < MIN_BENCHMARK || benchmark > MAX_BENCHMARK) {
+            return null;
         }
-        return Math.min(MAX_RATE, threshold + delta) / PERCENT;
+        return benchmark / PERCENT;
     }
 }

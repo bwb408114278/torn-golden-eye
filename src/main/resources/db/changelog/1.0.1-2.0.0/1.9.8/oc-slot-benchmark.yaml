@@ -1,0 +1,81 @@
+databaseChangeLog:
+  # ========== OC岗位核心标记与推荐标尺(1.9.7) ==========
+  # is_core与benchmark_pass_rate是通用OC固有属性, 帮派覆盖只替换准入门槛pass_rate, 不改写这两列。
+  # benchmark_pass_rate仅用于推荐标尺与DAG替补基准, 为空表示该岗位无标尺不计算DAG边际。
+  - changeSet:
+      id: add_core_and_benchmark_to_oc_slot
+      author: Bai
+      changes:
+        - sql:
+            sql: "ALTER TABLE torn_setting_oc_slot ADD COLUMN IF NOT EXISTS is_core BOOLEAN NOT NULL DEFAULT FALSE"
+        - sql:
+            sql: "COMMENT ON COLUMN torn_setting_oc_slot.is_core IS '是否核心岗位(通用OC固有属性, 不随帮派覆盖门槛变化)'"
+        - sql:
+            sql: "ALTER TABLE torn_setting_oc_slot ADD COLUMN IF NOT EXISTS benchmark_pass_rate INTEGER"
+        - sql:
+            sql: "COMMENT ON COLUMN torn_setting_oc_slot.benchmark_pass_rate IS '推荐标尺/DAG替补基准成功率(仅通用表维护, 不被帮派覆盖); 为空表示无标尺不计算DAG边际'"
+  - changeSet:
+      id: init_oc_slot_core_and_benchmark
+      author: Bai
+      changes:
+        # Group A: 核心岗位, 标尺70 (31岗)
+        - sql:
+            sql: "UPDATE torn_setting_oc_slot SET is_core = TRUE, benchmark_pass_rate = 70 WHERE deleted = 0 AND \"rank\" = 7 AND oc_name = 'Blast from the Past' AND slot_code IN ('Bomber#1', 'Engineer#1', 'Muscle#1')"
+        - sql:
+            sql: "UPDATE torn_setting_oc_slot SET is_core = TRUE, benchmark_pass_rate = 70 WHERE deleted = 0 AND \"rank\" = 7 AND oc_name = 'Cleared for Takeoff' AND slot_code IN ('Assassin#1', 'Imitator#1', 'Interrogator#1')"
+        - sql:
+            sql: "UPDATE torn_setting_oc_slot SET is_core = TRUE, benchmark_pass_rate = 70 WHERE deleted = 0 AND \"rank\" = 7 AND oc_name = 'Window of Opportunity' AND slot_code IN ('Looter#2', 'Muscle#1', 'Muscle#2')"
+        - sql:
+            sql: "UPDATE torn_setting_oc_slot SET is_core = TRUE, benchmark_pass_rate = 70 WHERE deleted = 0 AND \"rank\" = 8 AND oc_name = 'Break the Bank' AND slot_code IN ('Muscle#1', 'Muscle#3', 'Robber#1', 'Thief#2')"
+        - sql:
+            sql: "UPDATE torn_setting_oc_slot SET is_core = TRUE, benchmark_pass_rate = 70 WHERE deleted = 0 AND \"rank\" = 8 AND oc_name = 'Clinical Precision' AND slot_code IN ('Imitator#1')"
+        - sql:
+            sql: "UPDATE torn_setting_oc_slot SET is_core = TRUE, benchmark_pass_rate = 70 WHERE deleted = 0 AND \"rank\" = 8 AND oc_name = 'Lock Stock' AND slot_code IN ('Assassin#1', 'Hacker#1', 'Smuggler#1')"
+        - sql:
+            sql: "UPDATE torn_setting_oc_slot SET is_core = TRUE, benchmark_pass_rate = 70 WHERE deleted = 0 AND \"rank\" = 8 AND oc_name = 'Manifest Cruelty' AND slot_code IN ('Interrogator#1', 'Reviver#1')"
+        - sql:
+            sql: "UPDATE torn_setting_oc_slot SET is_core = TRUE, benchmark_pass_rate = 70 WHERE deleted = 0 AND \"rank\" = 8 AND oc_name = 'Ship Happens' AND slot_code IN ('Hustler#1', 'Interrogator#1', 'Spy#1')"
+        - sql:
+            sql: "UPDATE torn_setting_oc_slot SET is_core = TRUE, benchmark_pass_rate = 70 WHERE deleted = 0 AND \"rank\" = 8 AND oc_name = 'Stacking the Deck' AND slot_code IN ('Imitator#1')"
+        - sql:
+            sql: "UPDATE torn_setting_oc_slot SET is_core = TRUE, benchmark_pass_rate = 70 WHERE deleted = 0 AND \"rank\" = 9 AND oc_name = 'Ace in the Hole' AND slot_code IN ('Hacker#1', 'Imitator#1', 'Muscle#2')"
+        - sql:
+            sql: "UPDATE torn_setting_oc_slot SET is_core = TRUE, benchmark_pass_rate = 70 WHERE deleted = 0 AND \"rank\" = 9 AND oc_name = 'Gone Fission' AND slot_code IN ('Hijacker#1', 'Imitator#1')"
+        - sql:
+            sql: "UPDATE torn_setting_oc_slot SET is_core = TRUE, benchmark_pass_rate = 70 WHERE deleted = 0 AND \"rank\" = 9 AND oc_name = 'Hostile Takeover' AND slot_code IN ('Cat Burglar#1', 'Engineer#1', 'Negotiator#1')"
+        # Group B: 大众岗位, 标尺70 (14岗)
+        - sql:
+            sql: "UPDATE torn_setting_oc_slot SET is_core = FALSE, benchmark_pass_rate = 70 WHERE deleted = 0 AND \"rank\" = 7 AND oc_name = 'Window of Opportunity' AND slot_code IN ('Engineer#1')"
+        - sql:
+            sql: "UPDATE torn_setting_oc_slot SET is_core = FALSE, benchmark_pass_rate = 70 WHERE deleted = 0 AND \"rank\" = 8 AND oc_name = 'Break the Bank' AND slot_code IN ('Muscle#2', 'Thief#1')"
+        - sql:
+            sql: "UPDATE torn_setting_oc_slot SET is_core = FALSE, benchmark_pass_rate = 70 WHERE deleted = 0 AND \"rank\" = 8 AND oc_name = 'Clinical Precision' AND slot_code IN ('Assassin#1', 'Cat Burglar#1', 'Cleaner#1')"
+        - sql:
+            sql: "UPDATE torn_setting_oc_slot SET is_core = FALSE, benchmark_pass_rate = 70 WHERE deleted = 0 AND \"rank\" = 8 AND oc_name = 'Lock Stock' AND slot_code IN ('Muscle#1', 'Muscle#2')"
+        - sql:
+            sql: "UPDATE torn_setting_oc_slot SET is_core = FALSE, benchmark_pass_rate = 70 WHERE deleted = 0 AND \"rank\" = 8 AND oc_name = 'Manifest Cruelty' AND slot_code IN ('Cat Burglar#1', 'Hacker#1')"
+        - sql:
+            sql: "UPDATE torn_setting_oc_slot SET is_core = FALSE, benchmark_pass_rate = 70 WHERE deleted = 0 AND \"rank\" = 8 AND oc_name = 'Ship Happens' AND slot_code IN ('Assassin#1', 'Engineer#1')"
+        - sql:
+            sql: "UPDATE torn_setting_oc_slot SET is_core = FALSE, benchmark_pass_rate = 70 WHERE deleted = 0 AND \"rank\" = 8 AND oc_name = 'Stacking the Deck' AND slot_code IN ('Cat Burglar#1', 'Hacker#1')"
+        # Group C: 大众岗位, 标尺65 (16岗)
+        - sql:
+            sql: "UPDATE torn_setting_oc_slot SET is_core = FALSE, benchmark_pass_rate = 65 WHERE deleted = 0 AND \"rank\" = 7 AND oc_name = 'Blast from the Past' AND slot_code IN ('Hacker#1', 'Picklock#1', 'Picklock#2')"
+        - sql:
+            sql: "UPDATE torn_setting_oc_slot SET is_core = FALSE, benchmark_pass_rate = 65 WHERE deleted = 0 AND \"rank\" = 7 AND oc_name = 'Cleared for Takeoff' AND slot_code IN ('Lookout#1', 'Pickpocket#1', 'Techie#1')"
+        - sql:
+            sql: "UPDATE torn_setting_oc_slot SET is_core = FALSE, benchmark_pass_rate = 65 WHERE deleted = 0 AND \"rank\" = 7 AND oc_name = 'Window of Opportunity' AND slot_code IN ('Looter#1')"
+        - sql:
+            sql: "UPDATE torn_setting_oc_slot SET is_core = FALSE, benchmark_pass_rate = 65 WHERE deleted = 0 AND \"rank\" = 8 AND oc_name = 'Stacking the Deck' AND slot_code IN ('Driver#1')"
+        - sql:
+            sql: "UPDATE torn_setting_oc_slot SET is_core = FALSE, benchmark_pass_rate = 65 WHERE deleted = 0 AND \"rank\" = 9 AND oc_name = 'Ace in the Hole' AND slot_code IN ('Driver#1', 'Muscle#1')"
+        - sql:
+            sql: "UPDATE torn_setting_oc_slot SET is_core = FALSE, benchmark_pass_rate = 65 WHERE deleted = 0 AND \"rank\" = 9 AND oc_name = 'Gone Fission' AND slot_code IN ('Bomber#1', 'Engineer#1', 'Pickpocket#1')"
+        - sql:
+            sql: "UPDATE torn_setting_oc_slot SET is_core = FALSE, benchmark_pass_rate = 65 WHERE deleted = 0 AND \"rank\" = 9 AND oc_name = 'Hostile Takeover' AND slot_code IN ('Hacker#1', 'Kidnapper#1', 'Muscle#1')"
+        # Group D: 核心岗位, 标尺65 (1岗)
+        - sql:
+            sql: "UPDATE torn_setting_oc_slot SET is_core = TRUE, benchmark_pass_rate = 65 WHERE deleted = 0 AND \"rank\" = 10 AND oc_name = 'Crane Reaction' AND slot_code IN ('Sniper#1')"
+        # Group E: 大众岗位, 标尺60 (5岗)
+        - sql:
+            sql: "UPDATE torn_setting_oc_slot SET is_core = FALSE, benchmark_pass_rate = 60 WHERE deleted = 0 AND \"rank\" = 10 AND oc_name = 'Crane Reaction' AND slot_code IN ('Bomber#1', 'Engineer#1', 'Lookout#1', 'Muscle#1', 'Muscle#2')"

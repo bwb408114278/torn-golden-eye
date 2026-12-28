@@ -10,7 +10,7 @@ import java.util.List;
  * 项目属性
  *
  * @author Bai
- * @version 1.1.1
+ * @version 1.9.11
  * @since 2025.07.10
  */
 @Data
@@ -45,4 +45,8 @@ public class ProjectProperty {
      * 管理员ID
      */
     private List<Long> adminId;
+    /**
+     * 外部武器估值模型目录（默认相对工作目录 valuation，目录内存在 valuation-manifest.json 时优先加载并支持热刷新）
+     */
+    private String valuationDir = "valuation";
 }

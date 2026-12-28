@@ -25,6 +25,12 @@ import pn.torn.goldeneye.torn.service.stocks.alert.alpha.execution.StockAlphaReb
 import pn.torn.goldeneye.torn.service.stocks.alert.alpha.notice.StockAlphaHoldNoticeService;
 import pn.torn.goldeneye.torn.service.stocks.alert.alpha.track.StockAlphaPhaseTrack;
 import pn.torn.goldeneye.torn.service.stocks.alert.alpha.track.StockAlphaTrackRegistry;
+import pn.torn.goldeneye.torn.service.stocks.alert.beta.config.StockBetaRuntimeGate;
+import pn.torn.goldeneye.torn.service.stocks.alert.beta.decision.StockBetaDecisionService;
+import pn.torn.goldeneye.torn.service.stocks.alert.beta.execution.BetaExecutionResult;
+import pn.torn.goldeneye.torn.service.stocks.alert.beta.execution.StockBetaCutoverService;
+import pn.torn.goldeneye.torn.service.stocks.alert.beta.execution.StockBetaExecutionService;
+import pn.torn.goldeneye.torn.service.stocks.alert.beta.notice.StockBetaNoticeService;
 import pn.torn.goldeneye.torn.service.stocks.alert.market.Stock15mBarBuildService;
 import pn.torn.goldeneye.torn.service.stocks.alert.market.StockMarketClock;
 import pn.torn.goldeneye.torn.service.stocks.alert.market.StockMarketRoundFactory;
@@ -48,7 +54,7 @@ import static org.mockito.Mockito.*;
  * 股票轮次事务编排测试，验证正式存量结算、灾难关闭与α轨道决策/入场的调用顺序与幂等边界。
  *
  * @author Bai
- * @version 1.6.6
+ * @version 1.10.0
  * @since 2026.07.17
  */
 @ExtendWith(MockitoExtension.class)
@@ -86,6 +92,16 @@ class StockRoundTransactionServiceTest {
     private StockAlphaTrackRegistry trackRegistry;
     @Mock
     private SysSettingManager sysSettingManager;
+    @Mock
+    private StockBetaRuntimeGate betaRuntimeGate;
+    @Mock
+    private StockBetaDecisionService betaDecisionService;
+    @Mock
+    private StockBetaExecutionService betaExecutionService;
+    @Mock
+    private StockBetaCutoverService betaCutoverService;
+    @Mock
+    private StockBetaNoticeService betaNoticeService;
     @Captor
     private ArgumentCaptor<RoundSnapshot> snapshotCaptor;
 
@@ -102,7 +118,8 @@ class StockRoundTransactionServiceTest {
                 marketRoundDao, virtualBatchDao, portfolioSlotDao, batchMarkDao,
                 entrySettlementService, alphaEntryService, alphaDecisionService,
                 alphaRebalanceService, alphaHoldNoticeService, batchPathService, noticeAuditWriter,
-                trackRegistry, sysSettingManager, new StockMarketRoundFactory(), new StockMarketClock());
+                trackRegistry, sysSettingManager, new StockMarketRoundFactory(), new StockMarketClock(),
+                betaRuntimeGate, betaDecisionService, betaExecutionService, betaCutoverService, betaNoticeService);
     }
 
     @Test
@@ -488,6 +505,76 @@ class StockRoundTransactionServiceTest {
         verify(alphaEntryService, never()).createInitialEntry(eq(StockAlphaTrackRegistry.VIP_ALPHA_SHADOW_FIRST),
                 any(), any(), any(), anyInt(), any());
         verify(alphaRebalanceService, never()).rebalance(any(), any(), anyInt(), any(), any());
+    }
+
+    @Test
+    @DisplayName("β启用且到切流决策桶_以cutover模式评估切流决策并阻断全部α决策与换仓")
+    void executeRound_betaCutoverDecisionBar_evaluatesCutoverAndBlocksAlpha() {
+        LocalDateTime roundTime = LocalDateTime.of(2027, 1, 1, 7, 45);
+        when(marketRoundDao.selectByRoundTimeForUpdate(roundTime)).thenReturn(new TornStockMarketRoundDO());
+        when(batchPathService.updatePathsAndEvaluateExits(any(), any(), any(), eq(roundTime))).thenReturn(List.of());
+        when(betaRuntimeGate.isBetaEnabled()).thenReturn(true);
+        when(betaRuntimeGate.shouldBlockAlpha(roundTime)).thenReturn(true);
+        when(betaRuntimeGate.isAlphaRetired()).thenReturn(false);
+        when(betaRuntimeGate.shouldRunCutoverDecision(roundTime)).thenReturn(true);
+        BetaExecutionResult cutoverResult = new BetaExecutionResult(BetaExecutionResult.ResultType.CUTOVER,
+                List.of(), null, new TornStockVirtualBatchDO(), 901L, false);
+        BetaExecutionResult executionResult = new BetaExecutionResult(BetaExecutionResult.ResultType.INITIAL_ENTRY,
+                List.of(), null, new TornStockVirtualBatchDO(), 902L, false);
+        when(betaCutoverService.execute(eq(roundTime), any(RoundSnapshot.class))).thenReturn(cutoverResult);
+        when(betaExecutionService.execute(eq(roundTime), any(RoundSnapshot.class))).thenReturn(executionResult);
+        RoundSnapshot snapshot = new RoundSnapshot(List.of(), List.of(), List.of(), List.of(), roundTime);
+
+        transactionService.executeRound(roundTime, snapshot, true, roundTime);
+
+        verify(betaDecisionService).evaluateAtCheckpoint(roundTime, true);
+        verify(betaCutoverService).execute(eq(roundTime), any(RoundSnapshot.class));
+        verify(betaExecutionService).execute(eq(roundTime), any(RoundSnapshot.class));
+        verify(betaNoticeService).recordExecutionNotice(cutoverResult, roundTime);
+        verify(betaNoticeService).recordExecutionNotice(executionResult, roundTime);
+        verify(alphaDecisionService, never()).decide(any(), any(), any(), any(), any(), anyMap());
+        verify(alphaEntryService, never()).createInitialEntry(any(), any(), any(), any(), anyInt(), any());
+        verify(alphaRebalanceService, never()).rebalance(any(), any(), anyInt(), any(), any());
+    }
+
+    @Test
+    @DisplayName("α已退役且本轮为整点决策桶_以常规模式评估β决策并阻断α")
+    void executeRound_alphaRetiredAtDecisionBar_evaluatesRegularBetaDecision() {
+        LocalDateTime roundTime = LocalDateTime.of(2027, 3, 1, 12, 45);
+        when(marketRoundDao.selectByRoundTimeForUpdate(roundTime)).thenReturn(new TornStockMarketRoundDO());
+        when(batchPathService.updatePathsAndEvaluateExits(any(), any(), any(), eq(roundTime))).thenReturn(List.of());
+        when(betaRuntimeGate.isBetaEnabled()).thenReturn(true);
+        when(betaRuntimeGate.shouldBlockAlpha(roundTime)).thenReturn(true);
+        when(betaRuntimeGate.isAlphaRetired()).thenReturn(true);
+        RoundSnapshot snapshot = new RoundSnapshot(List.of(), List.of(), List.of(), List.of(), roundTime);
+
+        transactionService.executeRound(roundTime, snapshot, true, roundTime);
+
+        verify(betaDecisionService).evaluateAtCheckpoint(roundTime, false);
+        verify(betaCutoverService).execute(eq(roundTime), any(RoundSnapshot.class));
+        verify(betaExecutionService).execute(eq(roundTime), any(RoundSnapshot.class));
+        verify(alphaDecisionService, never()).decide(any(), any(), any(), any(), any(), anyMap());
+        verify(alphaEntryService, never()).createInitialEntry(any(), any(), any(), any(), anyInt(), any());
+        verify(alphaRebalanceService, never()).rebalance(any(), any(), anyInt(), any(), any());
+    }
+
+    @Test
+    @DisplayName("α已退役但本轮非整点决策桶_不产生新β决策但仍消费到点执行")
+    void executeRound_alphaRetiredAtNonDecisionBucket_skipsBetaDecision() {
+        LocalDateTime roundTime = LocalDateTime.of(2027, 3, 1, 13, 0);
+        when(marketRoundDao.selectByRoundTimeForUpdate(roundTime)).thenReturn(new TornStockMarketRoundDO());
+        when(batchPathService.updatePathsAndEvaluateExits(any(), any(), any(), eq(roundTime))).thenReturn(List.of());
+        when(betaRuntimeGate.isBetaEnabled()).thenReturn(true);
+        when(betaRuntimeGate.shouldBlockAlpha(roundTime)).thenReturn(true);
+        when(betaRuntimeGate.isAlphaRetired()).thenReturn(true);
+        RoundSnapshot snapshot = new RoundSnapshot(List.of(), List.of(), List.of(), List.of(), roundTime);
+
+        transactionService.executeRound(roundTime, snapshot, true, roundTime);
+
+        verify(betaDecisionService, never()).evaluateAtCheckpoint(any(), anyBoolean());
+        verify(betaCutoverService).execute(eq(roundTime), any(RoundSnapshot.class));
+        verify(betaExecutionService).execute(eq(roundTime), any(RoundSnapshot.class));
+        verify(alphaDecisionService, never()).decide(any(), any(), any(), any(), any(), anyMap());
     }
 
     /**

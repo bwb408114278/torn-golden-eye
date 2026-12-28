@@ -16,7 +16,7 @@ import java.math.BigDecimal;
  * 预留资金与当前持仓批次,实现资金隔离与并发安全的仓位分配。
  *
  * @author Bai
- * @version 1.5.3
+ * @version 1.10.0
  * @since 2026.07.24
  */
 @Data
@@ -53,7 +53,7 @@ public class TornStockPortfolioSlotDO extends BaseDO {
     @TableField(updateStrategy = FieldStrategy.ALWAYS)
     private Long currentBatchId;
     /**
-     * 仓位状态(AVAILABLE空闲/RESERVED预留/OCCUPIED持仓/STALE数据陈旧)
+     * 仓位状态(AVAILABLE空闲/RESERVED预留/OCCUPIED持仓/STALE数据陈旧/RETIRED已退役)
      */
     private String slotStatus;
     /**

@@ -7,7 +7,7 @@ import lombok.NoArgsConstructor;
  * 配置常量
  *
  * @author Bai
- * @version 1.8.0
+ * @version 1.10.0
  * @since 2025.09.17
  */
 @NoArgsConstructor(access = AccessLevel.NONE)
@@ -62,6 +62,10 @@ public class SettingConstants {
      * 配置Key - 拍卖记录读取时间
      */
     public static final String KEY_AUCTION_LOAD = "AUCTION_LOAD_DATE";
+    /**
+     * 配置Key - 当前在拍挂单内部滚动短ID游标
+     */
+    public static final String KEY_AUCTION_ONGOING_SHORT_ID = "AUCTION_ONGOING_SHORT_ID_CURSOR";
     /**
      * 配置Key - 收取物品读取时间
      */
@@ -123,4 +127,16 @@ public class SettingConstants {
      * 独立于{@link #KEY_VIP_STOCK_NEW_ENTRY_ENABLED}:影子运行不触真钱、不向成员投递任何通知。
      */
     public static final String KEY_VIP_STOCK_ALPHA_SHADOW_ENABLED = "VIP_STOCK_ALPHA_SHADOW_ENABLED";
+    /**
+     * VIP股票β策略总开关(缺失配置按false处理)
+     */
+    public static final String KEY_VIP_STOCK_BETA_ENABLED = "VIP_STOCK_BETA_ENABLED";
+    /**
+     * VIP股票α切换β的退役时点(格式yyyy-MM-dd HH:mm:ss,默认2027-01-01 08:00:00)
+     */
+    public static final String KEY_VIP_STOCK_BETA_CUTOVER_TIME = "VIP_STOCK_BETA_CUTOVER_TIME";
+    /**
+     * VIP股票α策略退役标记(缺失配置按false处理)
+     */
+    public static final String KEY_VIP_STOCK_ALPHA_RETIRED = "VIP_STOCK_ALPHA_RETIRED";
 }

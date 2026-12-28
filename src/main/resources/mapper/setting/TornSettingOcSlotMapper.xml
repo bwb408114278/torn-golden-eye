@@ -5,11 +5,12 @@
          人工字段(pass_rate/priority/best_success)仅在首次创建时由Manager填默认值, 并发重复写入由JVM共享锁收敛 -->
     <insert id="insertMissingBatch">
         INSERT INTO torn_setting_oc_slot
-            (oc_name, "rank", slot_code, slot_short_code, pass_rate, priority, best_success)
+            (oc_name, "rank", slot_code, slot_short_code, pass_rate, priority, best_success,
+             is_core, benchmark_pass_rate)
         VALUES
         <foreach collection="list" item="item" separator=",">
             (#{item.ocName}, #{item.rank}, #{item.slotCode}, #{item.slotShortCode}, #{item.passRate},
-             #{item.priority}, #{item.bestSuccess})
+             #{item.priority}, #{item.bestSuccess}, #{item.isCore}, #{item.benchmarkPassRate})
         </foreach>
     </insert>
 </mapper>

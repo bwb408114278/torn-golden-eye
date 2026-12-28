@@ -31,7 +31,7 @@ import java.util.Objects;
  * <p>netReturn = currentPrice / entryReferencePrice × 0.999 - 1
  *
  * @author Bai
- * @version 1.6.1
+ * @version 1.10.0
  * @since 2026.07.24
  */
 @Slf4j
@@ -93,6 +93,9 @@ public class StockBatchExitService {
 
         if (StockPortfolioService.isAlphaLedger(batch)) {
             return hold("α正式与α影子仅允许ALPHA_REBALANCE目标变化退出");
+        }
+        if (StockPortfolioService.isBetaLedger(batch)) {
+            return hold("β策略仅允许BETA_REBALANCE换仓或STRATEGY_RETIRED策略退役退出");
         }
 
         BigDecimal entryReferencePrice = batch.getEntryReferencePrice();

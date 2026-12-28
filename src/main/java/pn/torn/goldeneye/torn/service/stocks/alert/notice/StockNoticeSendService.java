@@ -11,6 +11,7 @@ import pn.torn.goldeneye.repository.dao.torn.stocks.portfolio.TornStockVirtualBa
 import pn.torn.goldeneye.repository.model.torn.stocks.portfolio.TornStockNoticeAuditDO;
 import pn.torn.goldeneye.repository.model.torn.stocks.portfolio.TornStockVirtualBatchDO;
 import pn.torn.goldeneye.torn.manager.setting.SysSettingManager;
+import pn.torn.goldeneye.torn.service.stocks.alert.beta.notice.StockBetaNoticeSender;
 import pn.torn.goldeneye.torn.service.stocks.alert.market.StockMarketClock;
 import pn.torn.goldeneye.torn.service.stocks.alert.notice.rebalance.StockRebalanceNoticeSender;
 
@@ -29,7 +30,7 @@ import java.util.stream.Collectors;
  *       租约恢复、领取、冻结、成功/失败回写全部复用该时间,禁止在同一调用链中读取多个不同瞬间</li>
  *   <li>按{@code businessNow - 5分钟}恢复领取租约超时仍未回写的通知
  *       (进程崩溃或回写异常时按结果未知回到可重发/最终失败)</li>
- *   <li>查询可发送通知(PENDING与未达上限的FAILED_RETRYABLE),批量查询关联批次信息,
+ *   <li>查询可发送通知(PENDING与未达上限且已满重发间隔的FAILED_RETRYABLE),批量查询关联批次信息,
  *       无有效批次的通知置为FAILED_FINAL人工核验终态</li>
  *   <li>按通知类型分流: α换仓通知交由 {@link StockRebalanceNoticeSender} 以完整两腿关联组
  *       组合成一条原子消息发送;普通通知调用
@@ -38,7 +39,7 @@ import java.util.stream.Collectors;
  *   <li>每条消息发送前必须以数据库级领取为唯一入口:领取行数不足不得调用Bot并释放本次领取;
  *       未冻结通知在领取后冻结最终payload并校验更新行数</li>
  *   <li>发送经 {@link StockNoticeBotSender} 执行,状态回写经 {@link StockNoticeSendRecorder} 执行;
- *       失败未达3次总尝试上限进入FAILED_RETRYABLE由后续调度自动重发,达到上限进入FAILED_FINAL,
+ *       失败未达288次总尝试上限进入FAILED_RETRYABLE由后续调度每5分钟自动重发,达到上限进入FAILED_FINAL,
  *       SENT不得再次发送</li>
  *   <li>α换仓关联组以完整两腿为单位领取与回写终态:组级回写行数不足时由
  *       {@link pn.torn.goldeneye.torn.service.stocks.alert.notice.rebalance.RebalanceGroupRecoveryPolicy}
@@ -51,7 +52,7 @@ import java.util.stream.Collectors;
  * {@link StockNoticeBotSender}、{@link StockRebalanceNoticeSender} 承担。
  *
  * @author Bai
- * @version 1.6.6
+ * @version 1.10.0
  * @since 2026.07.25
  */
 @Slf4j
@@ -87,6 +88,7 @@ public class StockNoticeSendService {
     private final StockNoticeBotSender botSender;
     private final StockNoticeSendRecorder sendRecorder;
     private final StockRebalanceNoticeSender rebalanceNoticeSender;
+    private final StockBetaNoticeSender stockBetaNoticeSender;
 
     /**
      * 发送全部可发送通知(PENDING与未达尝试上限的可重发通知)。
@@ -95,7 +97,7 @@ public class StockNoticeSendService {
      * <ol>
      *   <li>校验 {@link SettingConstants#KEY_VIP_STOCK_FORMAL_NOTICE_ENABLED} 开关,非"true"直接返回</li>
      *   <li>恢复领取租约超时的SENDING通知,保证崩溃或回写异常后状态可解释且可自动重发</li>
-     *   <li>查询可发送通知,无记录直接返回</li>
+     *   <li>按{@code businessNow - 5分钟}查询可发送通知(可重发通知必须已满重发间隔),无记录直接返回</li>
      *   <li>批量查询关联批次信息(用通知的batchId集合),买卖类通知无有效批次时置为FAILED_FINAL</li>
      *   <li>α换仓通知按{@code rebalanceAssociationId}成组交由 {@link StockRebalanceNoticeSender}
      *       读取完整两腿、以关联组为单位领取并只调用Bot一次;其余通知组合合并后逐条领取发送</li>
@@ -117,7 +119,8 @@ public class StockNoticeSendService {
         LocalDateTime businessNow = marketClock.now();
         recoverStaleClaims(businessNow);
 
-        List<TornStockNoticeAuditDO> sendableNotices = noticeAuditDao.selectSendableNotices();
+        List<TornStockNoticeAuditDO> sendableNotices = noticeAuditDao.selectSendableNotices(
+                businessNow.minusMinutes(StockNoticeSendRecorder.RETRY_INTERVAL_MINUTES));
         if (CollectionUtils.isEmpty(sendableNotices)) {
             log.debug("股票通知发送-无可发送通知");
             return;
@@ -138,7 +141,17 @@ public class StockNoticeSendService {
         NoticeSendCounter counter = new NoticeSendCounter();
         List<TornStockNoticeAuditDO> normalNotices = new ArrayList<>(validNotices.size());
         List<TornStockNoticeAuditDO> rebalanceNotices = new ArrayList<>();
-        classifyNotices(validNotices, rebalanceNotices, normalNotices);
+        List<TornStockNoticeAuditDO> betaNotices = new ArrayList<>();
+        classifyNotices(validNotices, rebalanceNotices, betaNotices, normalNotices);
+        // β建仓/β换仓/α退役切流公告各自正文自包含且独立逐条发送,不混入普通桶或α换仓关联组
+        StockBetaNoticeSender.BetaSendSummary betaSummary =
+                stockBetaNoticeSender.sendPendingBetaNotices(betaNotices, businessNow);
+        for (int i = 0; i < betaSummary.successCount(); i++) {
+            counter.countSuccess();
+        }
+        for (int i = 0; i < betaSummary.failedCount(); i++) {
+            counter.countFailure();
+        }
         // α换仓关联组必须以完整两腿组合成一条原子消息发送,不得与普通通知合并后被拆分
         rebalanceNoticeSender.sendGroups(rebalanceNotices, batchMap, counter, businessNow);
         sendNormalNotices(normalNotices, batchMap, counter, businessNow);
@@ -167,25 +180,42 @@ public class StockNoticeSendService {
     }
 
     /**
-     * 将本轮可发送通知按是否为α换仓关联组成员分流。
+     * 将本轮可发送通知分流为β通知、α换仓关联组成员与普通通知。
      * <p>
-     * α换仓通知与任何携带换仓关联标识的通知都必须按payload固化的换仓关联标识成组处理,
-     * 禁止当作单腿普通消息发送;其余通知走普通组合链。
+     * β建仓/β换仓/α退役切流公告只进入β独立发送桶;α换仓通知与任何携带换仓关联标识的通知
+     * 必须按payload固化的换仓关联标识成组处理,禁止当作单腿普通消息发送;其余通知走普通组合链。
      *
      * @param validNotices     本轮可发送通知
      * @param rebalanceNotices α换仓通知收集结果
+     * @param betaNotices      β通知收集结果
      * @param normalNotices    普通通知收集结果
      */
     private void classifyNotices(List<TornStockNoticeAuditDO> validNotices,
                                  List<TornStockNoticeAuditDO> rebalanceNotices,
+                                 List<TornStockNoticeAuditDO> betaNotices,
                                  List<TornStockNoticeAuditDO> normalNotices) {
         for (TornStockNoticeAuditDO notice : validNotices) {
-            if (StockRebalanceNoticeSender.isRebalanceGroupMember(notice)) {
+            if (isBetaNotice(notice)) {
+                betaNotices.add(notice);
+            } else if (StockRebalanceNoticeSender.isRebalanceGroupMember(notice)) {
                 rebalanceNotices.add(notice);
             } else {
                 normalNotices.add(notice);
             }
         }
+    }
+
+    /**
+     * 判断通知是否属于β独立发送链(BETA_ENTRY/BETA_REBALANCE/BETA_CUTOVER)。
+     *
+     * @param notice 通知审计
+     * @return 属于β通知返回true
+     */
+    private boolean isBetaNotice(TornStockNoticeAuditDO notice) {
+        String noticeType = notice.getNoticeType();
+        return StockNoticeTypeEnum.BETA_ENTRY.getCode().equals(noticeType)
+                || StockNoticeTypeEnum.BETA_REBALANCE.getCode().equals(noticeType)
+                || StockNoticeTypeEnum.BETA_CUTOVER.getCode().equals(noticeType);
     }
 
     /**
@@ -459,7 +489,8 @@ public class StockNoticeSendService {
     /**
      * 判断通知是否必须关联虚拟交易批次。
      * <p>
-     * 正文自包含的无批次通知(每日摘要、年度结算年报、α继续持有通知)不关联批次,创建时载荷中已固化最终正文;
+     * 正文自包含的无批次通知(每日摘要、年度结算年报、α继续持有通知、β切换公告)不关联批次,
+     * 创建时载荷中已固化最终正文;
      * 其余通知类型(含未知类型)一律要求有效批次,避免未知类型通知绕过批次校验被判为可发送。
      * 该白名单必须与 {@link StockNoticeTypeEnum} 中"正文自包含"的类型同步,否则此类通知会被
      * {@code markMissingBatchNoticesFinal} 直接置为FAILED_FINAL而永久失去自动重发能力。
@@ -471,7 +502,8 @@ public class StockNoticeSendService {
         String noticeType = notice.getNoticeType();
         return !StockNoticeTypeEnum.DAILY_SUMMARY.getCode().equals(noticeType)
                 && !StockNoticeTypeEnum.ANNUAL_SETTLEMENT.getCode().equals(noticeType)
-                && !StockNoticeTypeEnum.ALPHA_HOLD.getCode().equals(noticeType);
+                && !StockNoticeTypeEnum.ALPHA_HOLD.getCode().equals(noticeType)
+                && !StockNoticeTypeEnum.BETA_CUTOVER.getCode().equals(noticeType);
     }
 
     /**

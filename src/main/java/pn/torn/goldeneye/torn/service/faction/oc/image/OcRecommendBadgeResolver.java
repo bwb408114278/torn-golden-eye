@@ -17,7 +17,7 @@ import java.util.List;
  * 评分一律以百分制整数展示，任何金额（元/人天）都不出现在图面上。
  *
  * @author Bai
- * @version 1.9.4
+ * @version 1.9.7
  * @since 2026.09.02
  */
 @Component
@@ -26,6 +26,7 @@ public class OcRecommendBadgeResolver {
     private static final String STOPPED_REASON = "已停转，急需加入";
     private static final String STOP_COUNTDOWN_SUFFIX = "小时内停转";
     private static final String NEW_TEAM_REASON = "新队";
+    private static final String POSITION_CHANGE_REASON = "队内换岗";
     private static final String EXCELLENT_RATE_REASON = "超高成功率";
     private static final String HIGH_RATE_REASON = "高成功率";
     /**
@@ -108,7 +109,8 @@ public class OcRecommendBadgeResolver {
         if (fragment.endsWith(STOP_COUNTDOWN_SUFFIX)) {
             return TableCellBadgeToneEnum.WARNING;
         }
-        if (NEW_TEAM_REASON.equals(fragment) || HIGH_RATE_REASON.equals(fragment)) {
+        if (NEW_TEAM_REASON.equals(fragment) || POSITION_CHANGE_REASON.equals(fragment)
+                || HIGH_RATE_REASON.equals(fragment)) {
             return TableCellBadgeToneEnum.INFO;
         }
         if (EXCELLENT_RATE_REASON.equals(fragment)) {

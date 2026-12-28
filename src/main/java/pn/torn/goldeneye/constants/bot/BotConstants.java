@@ -7,7 +7,7 @@ import lombok.NoArgsConstructor;
  * Bot常量
  *
  * @author Bai
- * @version 1.2.0
+ * @version 1.9.10
  * @since 2025.07.22
  */
 @NoArgsConstructor(access = AccessLevel.NONE)
@@ -34,4 +34,12 @@ public class BotConstants {
      * BSU群号
      */
     public static final long GROUP_BSU_ID = 798645562L;
+    /**
+     * HTTP连接超时(毫秒)
+     */
+    public static final int HTTP_CONNECT_TIMEOUT_MS = 5_000;
+    /**
+     * HTTP响应读取超时(毫秒)
+     */
+    public static final int HTTP_READ_TIMEOUT_MS = 15_000;
 }

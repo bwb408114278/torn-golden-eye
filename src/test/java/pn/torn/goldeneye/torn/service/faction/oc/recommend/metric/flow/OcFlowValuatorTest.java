@@ -13,10 +13,10 @@ import java.util.Optional;
 import static org.assertj.core.api.Assertions.assertThat;
 
 /**
- * DAG分结局估值与固定替补标尺测试。
+ * DAG分结局估值与推荐标尺测试。
  *
  * @author Bai
- * @version 1.9.5
+ * @version 1.9.8
  * @since 2026.10.27
  */
 @DisplayName("DAG分结局估值与固定标尺测试")
@@ -60,14 +60,39 @@ class OcFlowValuatorTest {
     }
 
     @Test
-    @DisplayName("标尺按等级与核心大众划分并保留85上限")
-    void substitute_shouldFollowFixedPolicy() {
-        assertThat(OcFlowSubstitutePolicy.substituteRate(requirement(7, 65))).isEqualTo(0.70);
-        assertThat(OcFlowSubstitutePolicy.substituteRate(requirement(8, 55))).isEqualTo(0.65);
-        assertThat(OcFlowSubstitutePolicy.substituteRate(requirement(8, 60))).isEqualTo(0.70);
-        assertThat(OcFlowSubstitutePolicy.substituteRate(requirement(9, 65))).isEqualTo(0.65);
-        assertThat(OcFlowSubstitutePolicy.substituteRate(requirement(8, 82))).isEqualTo(0.85);
-        assertThat(OcFlowSubstitutePolicy.substituteRate(requirement(10, 65))).isNull();
+    @DisplayName("标尺只读显式基准成功率，与准入门槛和等级解耦")
+    void substitute_shouldReadExplicitBenchmark() {
+        assertThat(OcFlowSubstitutePolicy.substituteRate(requirement(8, 70, 90))).isEqualTo(0.70);
+        assertThat(OcFlowSubstitutePolicy.substituteRate(requirement(7, 65, 55))).isEqualTo(0.65);
+        assertThat(OcFlowSubstitutePolicy.substituteRate(requirement(10, 60, 60))).isEqualTo(0.60);
+        assertThat(OcFlowSubstitutePolicy.substituteRate(requirement(9, 0, 65))).isEqualTo(0.0);
+        assertThat(OcFlowSubstitutePolicy.substituteRate(requirement(9, 100, 65))).isEqualTo(1.0);
+        assertThat(OcFlowSubstitutePolicy.substituteRate(requirement(8, null, 60))).isNull();
+        assertThat(OcFlowSubstitutePolicy.substituteRate(requirement(8, -1, 60))).isNull();
+        assertThat(OcFlowSubstitutePolicy.substituteRate(requirement(8, 101, 60))).isNull();
+        assertThat(OcFlowSubstitutePolicy.substituteRate(null)).isNull();
+    }
+
+    @Test
+    @DisplayName("帮派门槛覆盖只替换准入成功率并完整保留核心标记与标尺")
+    void overridePassRate_shouldOnlyReplaceThreshold() {
+        TornSettingOcSlotDO requirement = requirement(7, 70, 65);
+        requirement.setId(11L);
+        requirement.setOcName("Blast from the Past");
+        requirement.setSlotCode("Muscle#1");
+        requirement.setSlotShortCode("Muscle");
+        requirement.setPriority(15);
+        requirement.setBestSuccess(new BigDecimal("12.34"));
+        requirement.setIsCore(Boolean.TRUE);
+
+        TornSettingOcSlotDO overridden = requirement.overridePassRate(90);
+
+        assertThat(overridden.getPassRate()).isEqualTo(90);
+        assertThat(overridden.getIsCore()).isTrue();
+        assertThat(overridden.getBenchmarkPassRate()).isEqualTo(70);
+        assertThat(overridden).usingRecursiveComparison()
+                .ignoringFields("passRate").isEqualTo(requirement);
+        assertThat(requirement.getPassRate()).isEqualTo(65);
     }
 
     private OcFlowGraph graph(Long firstReward, Long secondReward) {
@@ -88,10 +113,19 @@ class OcFlowValuatorTest {
                         new OcFlowEdge("S1", OcFlowBranchEnum.FAIL, "B1")));
     }
 
-    private TornSettingOcSlotDO requirement(int rank, int threshold) {
+    /**
+     * 构造通用OC岗位配置。
+     *
+     * @param rank              OC级别
+     * @param benchmarkPassRate 推荐标尺成功率，可为null
+     * @param passRate          准入门槛成功率
+     * @return 岗位配置
+     */
+    private TornSettingOcSlotDO requirement(int rank, Integer benchmarkPassRate, int passRate) {
         TornSettingOcSlotDO requirement = new TornSettingOcSlotDO();
         requirement.setRank(rank);
-        requirement.setPassRate(threshold);
+        requirement.setPassRate(passRate);
+        requirement.setBenchmarkPassRate(benchmarkPassRate);
         return requirement;
     }
 }

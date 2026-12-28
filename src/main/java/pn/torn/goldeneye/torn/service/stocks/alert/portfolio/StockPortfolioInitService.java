@@ -16,7 +16,7 @@ import java.util.*;
 import java.util.stream.IntStream;
 
 /**
- * 股票组合初始化服务 - 验证并补救正式、候选影子、VIP Alpha与α影子组合的槽位
+ * 股票组合初始化服务 - 验证并补救正式、候选影子、VIP Alpha、α影子与VIP Beta组合的槽位
  * <p>
  * 正式组合({@link StockPortfolioService#PORTFOLIO_CODE})与候选影子组合
  * ({@link StockPortfolioService#SHADOW_CANDIDATE_PORTFOLIO_CODE})各由
@@ -26,7 +26,10 @@ import java.util.stream.IntStream;
  * {@value pn.torn.goldeneye.torn.service.stocks.alert.portfolio.StockPortfolioService#VIP_ALPHA_INITIAL_CASH} 初始资金槽位组成;
  * VIP Alpha影子组合({@link StockPortfolioService#VIP_ALPHA_SHADOW_PORTFOLIO_CODE})由
  * {@value pn.torn.goldeneye.torn.service.stocks.alert.portfolio.StockPortfolioService#VIP_ALPHA_SHADOW_SLOT_COUNT} 个
- * {@value pn.torn.goldeneye.torn.service.stocks.alert.portfolio.StockPortfolioService#VIP_ALPHA_SHADOW_SLOT_CASH} 初始资金槽位组成。
+ * {@value pn.torn.goldeneye.torn.service.stocks.alert.portfolio.StockPortfolioService#VIP_ALPHA_SHADOW_SLOT_CASH} 初始资金槽位组成;
+ * VIP Beta组合({@link StockPortfolioService#VIP_BETA_PORTFOLIO_CODE})由
+ * {@value pn.torn.goldeneye.torn.service.stocks.alert.portfolio.StockPortfolioService#VIP_BETA_SLOT_COUNT} 个
+ * {@value pn.torn.goldeneye.torn.service.stocks.alert.portfolio.StockPortfolioService#VIP_BETA_INITIAL_CASH} 初始资金槽位组成。
  * 本服务在应用启动或运维校验场景下,检查各组合槽位的完整性与金额正确性:
  * 槽位缺失时按标准参数补建,初始资金或账本口径异常时记录警告但不擅自修改业务数据。
  *
@@ -45,7 +48,7 @@ import java.util.stream.IntStream;
  * </ul>
  *
  * @author Bai
- * @version 1.5.1
+ * @version 1.10.0
  * @since 2026.07.25
  */
 @Slf4j
@@ -65,13 +68,14 @@ public class StockPortfolioInitService {
      */
     private static final long INITIAL_LOCK_VERSION = 0L;
     /**
-     * 需要验证与初始化的组合编码(正式 + 候选影子 + VIP Alpha + α影子)
+     * 需要验证与初始化的组合编码(正式 + 候选影子 + VIP Alpha + α影子 + VIP Beta)
      */
     private static final List<String> PORTFOLIO_CODES = List.of(
             StockPortfolioService.PORTFOLIO_CODE,
             StockPortfolioService.SHADOW_CANDIDATE_PORTFOLIO_CODE,
             StockPortfolioService.VIP_ALPHA_PORTFOLIO_CODE,
-            StockPortfolioService.VIP_ALPHA_SHADOW_PORTFOLIO_CODE);
+            StockPortfolioService.VIP_ALPHA_SHADOW_PORTFOLIO_CODE,
+            StockPortfolioService.VIP_BETA_PORTFOLIO_CODE);
 
     private final TornStockPortfolioSlotDAO portfolioSlotDAO;
     private final TornStockVirtualBatchDAO virtualBatchDAO;
@@ -216,6 +220,9 @@ public class StockPortfolioInitService {
         if (StockPortfolioService.VIP_ALPHA_SHADOW_PORTFOLIO_CODE.equals(portfolioCode)) {
             return StockPortfolioService.VIP_ALPHA_SHADOW_SLOT_COUNT;
         }
+        if (StockPortfolioService.VIP_BETA_PORTFOLIO_CODE.equals(portfolioCode)) {
+            return StockPortfolioService.VIP_BETA_SLOT_COUNT;
+        }
         return StockPortfolioService.SLOT_COUNT;
     }
 
@@ -233,6 +240,9 @@ public class StockPortfolioInitService {
         }
         if (StockPortfolioService.VIP_ALPHA_SHADOW_PORTFOLIO_CODE.equals(portfolioCode)) {
             return StockPortfolioService.VIP_ALPHA_SHADOW_SLOT_CASH;
+        }
+        if (StockPortfolioService.VIP_BETA_PORTFOLIO_CODE.equals(portfolioCode)) {
+            return StockPortfolioService.VIP_BETA_INITIAL_CASH;
         }
         return StockPortfolioService.INITIAL_CASH;
     }
@@ -312,6 +322,7 @@ public class StockPortfolioInitService {
      * <ul>
      *   <li>initialCash 是否等于该组合标准初始资金 (容差 {@link #CASH_TOLERANCE} )</li>
      *   <li>AVAILABLE: 无预留、无绑定批次且可用资金非负,允许与initialCash不同</li>
+     *   <li>RETIRED: 已退役终态,无预留、无绑定批次且可用资金非负,不误报也不阻断新入场</li>
      *   <li>RESERVED: 关联同组合ENTRY_PENDING批次、槽位绑定与预留金额有效性</li>
      *   <li>OCCUPIED/STALE: 关联批次、组合账本、槽位绑定、reservedCash与remainingCash是否一致</li>
      * </ul>
@@ -394,6 +405,9 @@ public class StockPortfolioInitService {
         if (StockSlotStatusEnum.RESERVED.getCode().equals(slot.getSlotStatus())) {
             return validateReservedSlot(slot, batch);
         }
+        if (StockSlotStatusEnum.RETIRED.getCode().equals(slot.getSlotStatus())) {
+            return validateRetiredSlot(slot);
+        }
         if (isPositionSlot(slot)) {
             return validatePositionSlot(slot, batch);
         }
@@ -443,6 +457,26 @@ public class StockPortfolioInitService {
             return true;
         }
         log.warn("槽位[{}]空闲账本不一致, availableCash={}, reservedCash={}, currentBatchId={},请人工核查",
+                slot.getSlotNo(), slot.getAvailableCash(), slot.getReservedCash(), slot.getCurrentBatchId());
+        return false;
+    }
+
+    /**
+     * 校验已退役槽位仅保留非负可用资金且无在途预留和批次绑定。
+     * <p>
+     * 策略退役平仓已将卖出所得回笼到原槽并解绑批次，已退役槽位不再参与分配；
+     * 启动期账本校验承认该退役终态，不误报异常、不阻断全局新入场。
+     *
+     * @param slot 待校验的已退役槽位
+     * @return 无绑定批次、零预留且可用资金非负时返回true
+     */
+    private boolean validateRetiredSlot(TornStockPortfolioSlotDO slot) {
+        if (slot.getCurrentBatchId() == null
+                && isZero(slot.getReservedCash())
+                && isNonNegative(slot.getAvailableCash())) {
+            return true;
+        }
+        log.warn("槽位[{}]已退役但账本不一致, availableCash={}, reservedCash={}, currentBatchId={},请人工核查",
                 slot.getSlotNo(), slot.getAvailableCash(), slot.getReservedCash(), slot.getCurrentBatchId());
         return false;
     }
@@ -524,6 +558,9 @@ public class StockPortfolioInitService {
         }
         if (StockPortfolioService.VIP_ALPHA_SHADOW_PORTFOLIO_CODE.equals(portfolioCode)) {
             return StockLedgerTypeEnum.ALPHA_SHADOW.getCode();
+        }
+        if (StockPortfolioService.VIP_BETA_PORTFOLIO_CODE.equals(portfolioCode)) {
+            return StockLedgerTypeEnum.FORMAL.getCode();
         }
         return "";
     }

@@ -3,6 +3,7 @@ package pn.torn.goldeneye.repository.mapper.torn.stocks.portfolio;
 import com.baomidou.mybatisplus.core.mapper.BaseMapper;
 import org.apache.ibatis.annotations.Mapper;
 import org.apache.ibatis.annotations.Param;
+import pn.torn.goldeneye.repository.model.torn.stocks.StockHourlyClosePoint;
 import pn.torn.goldeneye.repository.model.torn.stocks.portfolio.TornStockMarketBar15mDO;
 
 import java.time.LocalDateTime;
@@ -12,7 +13,7 @@ import java.util.List;
  * Torn股票15分钟K线(bar)数据库访问层
  *
  * @author Bai
- * @version 1.4.2
+ * @version 1.10.0
  * @since 2026.07.24
  */
 @Mapper
@@ -94,6 +95,23 @@ public interface TornStockMarketBar15mMapper extends BaseMapper<TornStockMarketB
                                                                    @Param("startTime") LocalDateTime startTime,
                                                                    @Param("endTime") LocalDateTime endTime,
                                                                    @Param("buildVersion") String buildVersion);
+
+    /**
+     * 按股票集合与时间范围查询小时收盘bar的三列窄投影。
+     * <p>
+     * 仅返回未删除、指定构建版本、可用且价格为正的15分钟bar，并限定bar开始时间的分钟为45，
+     * 按股票ID和bar开始时间升序排列。
+     *
+     * @param stocksIds     股票ID列表
+     * @param startBarStart 起始bar开始时间(含)
+     * @param endBarStart   结束bar开始时间(含)
+     * @param buildVersion  bar构建版本
+     * @return 小时收盘bar的股票ID、bar开始时间与最后价格窄投影列表
+     */
+    List<StockHourlyClosePoint> selectHourlyCloseBars(@Param("stocksIds") List<Integer> stocksIds,
+                                                      @Param("startBarStart") LocalDateTime startBarStart,
+                                                      @Param("endBarStart") LocalDateTime endBarStart,
+                                                      @Param("buildVersion") String buildVersion);
 
     /**
      * 批量按逻辑唯一键插入或更新股票bar。

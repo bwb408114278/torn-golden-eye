@@ -43,7 +43,7 @@ import static org.mockito.Mockito.*;
  * 通过 Mockito mock {@link TornStockPortfolioSlotDAO},使用 ArgumentCaptor 验证冲突安全批量插入的槽位字段。
  *
  * @author Bai
- * @version 1.6.1
+ * @version 1.10.0
  * @since 2026.07.25
  */
 @ExtendWith(MockitoExtension.class)
@@ -66,6 +66,9 @@ class StockPortfolioInitServiceTest {
         lenient().when(portfolioSlotDao.selectAllByPortfolioCode(StockPortfolioService.VIP_ALPHA_SHADOW_PORTFOLIO_CODE))
                 .thenReturn(IntStream.rangeClosed(1, StockPortfolioService.VIP_ALPHA_SHADOW_SLOT_COUNT)
                         .mapToObj(this::buildAlphaShadowSlot).toList());
+        // VIP Beta组合参与启动校验: 默认给出一组完整槽位(1槽×100亿), 使各用例只聚焦被改造的组合
+        lenient().when(portfolioSlotDao.selectAllByPortfolioCode(StockPortfolioService.VIP_BETA_PORTFOLIO_CODE))
+                .thenReturn(List.of(buildVipBetaSlot(1)));
     }
 
     // ==================== verifyAndInitSlots ====================
@@ -310,6 +313,61 @@ class StockPortfolioInitServiceTest {
 
 
     @Test
+    @DisplayName("验证并初始化槽位_ VIP_ALPHA与α影子槽位为RETIRED时账本校验通过")
+    void verifyAndInitSlots_retiredAlphaAndShadowSlots_returnsTrue() {
+        TornStockPortfolioSlotDO retiredAlpha = buildVipAlphaSlot(1);
+        retiredAlpha.setSlotStatus(StockSlotStatusEnum.RETIRED.getCode());
+        retiredAlpha.setAvailableCash(new BigDecimal("10000000500.00"));
+        TornStockPortfolioSlotDO retiredShadow = buildAlphaShadowSlot(1);
+        retiredShadow.setSlotStatus(StockSlotStatusEnum.RETIRED.getCode());
+        retiredShadow.setAvailableCash(new BigDecimal("5000000250.00"));
+        TornStockPortfolioSlotDO retiredShadowSecond = buildAlphaShadowSlot(2);
+        retiredShadowSecond.setSlotStatus(StockSlotStatusEnum.RETIRED.getCode());
+
+        when(portfolioSlotDao.selectAllByPortfolioCode(StockPortfolioService.PORTFOLIO_CODE))
+                .thenReturn(IntStream.rangeClosed(1, StockPortfolioService.SLOT_COUNT)
+                        .mapToObj(this::buildFormalSlot).toList());
+        when(portfolioSlotDao.selectAllByPortfolioCode(StockPortfolioService.SHADOW_CANDIDATE_PORTFOLIO_CODE))
+                .thenReturn(IntStream.rangeClosed(1, StockPortfolioService.SLOT_COUNT)
+                        .mapToObj(this::buildCandidateSlot).toList());
+        when(portfolioSlotDao.selectAllByPortfolioCode(StockPortfolioService.VIP_ALPHA_PORTFOLIO_CODE))
+                .thenReturn(List.of(retiredAlpha));
+        when(portfolioSlotDao.selectAllByPortfolioCode(StockPortfolioService.VIP_ALPHA_SHADOW_PORTFOLIO_CODE))
+                .thenReturn(List.of(retiredShadow, retiredShadowSecond));
+
+        boolean result = portfolioInitService.verifyAndInitSlots();
+
+        assertTrue(result, "已退役α与α影子槽位应通过启动期账本校验,不得误报或阻断全局新入场");
+        verify(portfolioSlotDao, never()).insertSlotsIgnoreConflict(any());
+        verifyNoInteractions(virtualBatchDao);
+    }
+
+    @Test
+    @DisplayName("验证并初始化槽位_ VIP_BETA缺失时创建1个100亿槽位")
+    void verifyAndInitSlots_vipBetaMissing_createsOneSlotWith10Billion() {
+        when(portfolioSlotDao.selectAllByPortfolioCode(StockPortfolioService.PORTFOLIO_CODE))
+                .thenReturn(IntStream.rangeClosed(1, StockPortfolioService.SLOT_COUNT)
+                        .mapToObj(this::buildFormalSlot).toList());
+        when(portfolioSlotDao.selectAllByPortfolioCode(StockPortfolioService.SHADOW_CANDIDATE_PORTFOLIO_CODE))
+                .thenReturn(IntStream.rangeClosed(1, StockPortfolioService.SLOT_COUNT)
+                        .mapToObj(this::buildCandidateSlot).toList());
+        when(portfolioSlotDao.selectAllByPortfolioCode(StockPortfolioService.VIP_BETA_PORTFOLIO_CODE))
+                .thenReturn(List.of(), List.of(buildVipBetaSlot(1)));
+        when(portfolioSlotDao.insertSlotsIgnoreConflict(any())).thenReturn(1);
+
+        assertFalse(portfolioInitService.verifyAndInitSlots());
+        @SuppressWarnings("unchecked")
+        ArgumentCaptor<List<TornStockPortfolioSlotDO>> captor = ArgumentCaptor.forClass(List.class);
+        verify(portfolioSlotDao, times(1)).insertSlotsIgnoreConflict(captor.capture());
+        TornStockPortfolioSlotDO slot = captor.getValue().getFirst();
+        assertEquals(StockPortfolioService.VIP_BETA_PORTFOLIO_CODE, slot.getPortfolioCode());
+        assertEquals(1, slot.getSlotNo());
+        assertEquals(0, StockPortfolioService.VIP_BETA_INITIAL_CASH.compareTo(slot.getInitialCash()));
+        assertEquals(0, StockPortfolioService.VIP_BETA_INITIAL_CASH.compareTo(slot.getAvailableCash()));
+        assertEquals(StockSlotStatusEnum.AVAILABLE.getCode(), slot.getSlotStatus());
+    }
+
+    @Test
     @DisplayName("获取槽位数量_ 正常查询5个槽位,返回正确数量")
     void getSlotCount_normalQuery_returnsCorrectCount() {
         List<TornStockPortfolioSlotDO> slots = IntStream.rangeClosed(1, StockPortfolioService.SLOT_COUNT)
@@ -388,6 +446,19 @@ class StockPortfolioInitServiceTest {
                 buildStandardSlot(StockPortfolioService.VIP_ALPHA_SHADOW_PORTFOLIO_CODE, slotNo);
         slot.setInitialCash(StockPortfolioService.VIP_ALPHA_SHADOW_SLOT_CASH);
         slot.setAvailableCash(StockPortfolioService.VIP_ALPHA_SHADOW_SLOT_CASH);
+        return slot;
+    }
+
+    /**
+     * 构建β组合标准初始槽位(每槽100亿)。
+     *
+     * @param slotNo 槽位序号
+     * @return 标准初始槽位DO
+     */
+    private TornStockPortfolioSlotDO buildVipBetaSlot(int slotNo) {
+        TornStockPortfolioSlotDO slot = buildStandardSlot(StockPortfolioService.VIP_BETA_PORTFOLIO_CODE, slotNo);
+        slot.setInitialCash(StockPortfolioService.VIP_BETA_INITIAL_CASH);
+        slot.setAvailableCash(StockPortfolioService.VIP_BETA_INITIAL_CASH);
         return slot;
     }
 

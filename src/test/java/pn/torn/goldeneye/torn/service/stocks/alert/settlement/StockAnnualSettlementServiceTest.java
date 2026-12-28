@@ -30,7 +30,7 @@ import static org.mockito.Mockito.*;
  * 状态落地与通知建行接线,不重复纯函数的全部边界。
  *
  * @author Bai
- * @version 1.6.6
+ * @version 1.10.0
  * @since 2026.10.01
  */
 @DisplayName("α年度结算服务测试")
@@ -276,6 +276,29 @@ class StockAnnualSettlementServiceTest {
         assertFalse(settled.getPartialYear());
         assertFalse(outcome.reportText().contains("年化折算"), "完整年度不得展示年化折算行");
         assertTrue(outcome.reportText().contains("完整年度（365 天）"));
+        assertEquals(StockPortfolioService.VIP_BETA_PORTFOLIO_CODE, settled.getPortfolioCode(),
+                "2027年度起结算目标路由至β正式组合");
+        assertEquals(0, StockPortfolioService.VIP_BETA_INITIAL_CASH.compareTo(settled.getInitialCash()));
+        assertTrue(outcome.reportText().contains("【VIP股票 β 年度报告 · 2027】"));
+        verify(slotDao).selectAllByPortfolioCode(StockPortfolioService.VIP_BETA_PORTFOLIO_CODE);
+    }
+
+    @Test
+    @DisplayName("结算目标路由_2026及以前为α_2027起为β")
+    void resolveTarget_routesBySettleYear() {
+        StockAnnualSettlementService.SettlementTarget alpha = StockAnnualSettlementService.resolveTarget(2026);
+        StockAnnualSettlementService.SettlementTarget alphaEarlier = StockAnnualSettlementService.resolveTarget(2025);
+        StockAnnualSettlementService.SettlementTarget beta = StockAnnualSettlementService.resolveTarget(2027);
+        StockAnnualSettlementService.SettlementTarget betaLater = StockAnnualSettlementService.resolveTarget(2028);
+
+        assertEquals(StockPortfolioService.VIP_ALPHA_PORTFOLIO_CODE, alpha.portfolioCode());
+        assertEquals(0, StockPortfolioService.VIP_ALPHA_INITIAL_CASH.compareTo(alpha.initialCash()));
+        assertEquals("α", alpha.strategyDisplayName());
+        assertEquals(StockPortfolioService.VIP_ALPHA_PORTFOLIO_CODE, alphaEarlier.portfolioCode());
+        assertEquals(StockPortfolioService.VIP_BETA_PORTFOLIO_CODE, beta.portfolioCode());
+        assertEquals(0, StockPortfolioService.VIP_BETA_INITIAL_CASH.compareTo(beta.initialCash()));
+        assertEquals("β", beta.strategyDisplayName());
+        assertEquals(StockPortfolioService.VIP_BETA_PORTFOLIO_CODE, betaLater.portfolioCode());
     }
 
     /**

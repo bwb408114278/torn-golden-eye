@@ -11,7 +11,7 @@ import java.math.BigDecimal;
  * Torn设置OC岗位表
  *
  * @author Bai
- * @version 0.1.0
+ * @version 1.9.8
  * @since 2025.08.21
  */
 @Data
@@ -50,7 +50,21 @@ public class TornSettingOcSlotDO extends BaseDO {
      * 大成功占比
      */
     private BigDecimal bestSuccess;
+    /**
+     * 是否核心岗位
+     */
+    private Boolean isCore;
+    /**
+     * 推荐标尺/DAG替补基准成功率
+     */
+    private Integer benchmarkPassRate;
 
+    /**
+     * 以帮派覆盖后的准入门槛生成配置副本。
+     *
+     * @param passRate 帮派覆盖后的准入门槛成功率
+     * @return 覆盖准入门槛后的新配置副本
+     */
     public TornSettingOcSlotDO overridePassRate(int passRate) {
         TornSettingOcSlotDO setting = new TornSettingOcSlotDO();
         setting.setId(this.id);
@@ -61,6 +75,8 @@ public class TornSettingOcSlotDO extends BaseDO {
         setting.setPassRate(passRate);
         setting.setPriority(this.priority);
         setting.setBestSuccess(this.bestSuccess);
+        setting.setIsCore(this.isCore);
+        setting.setBenchmarkPassRate(this.benchmarkPassRate);
         return setting;
     }
 }

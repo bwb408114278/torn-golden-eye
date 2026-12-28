@@ -26,7 +26,7 @@ import java.util.Objects;
  * 换仓原因行、重复标题与逐腿免责声明。
  *
  * @author Bai
- * @version 1.7.0
+ * @version 1.9.10
  * @since 2026.09.09
  */
 @NoArgsConstructor(access = AccessLevel.PRIVATE)
@@ -116,7 +116,7 @@ public final class StockAlphaNoticeRenderer {
         return HOLD_TITLE + "\n" +
                 "\n" +
                 "决策日：" + decisionBusinessDate.format(HOLD_DATE_FORMATTER) + "（08:00 决策 → 08:15 执行桶）\n" +
-                "当前持仓：" + StockNoticeTextFormat.nullSafeText(stocksShortname) + "（仍在 Top3 内，Top1 未变化）\n" +
+                "当前持仓：" + StockNoticeTextFormat.nullSafeText(stocksShortname) + "（仍在 Top3 内，本期不换仓）\n" +
                 "处理：本期不换仓，继续持有原批次。\n" +
                 "\n" +
                 "未持有该标的的成员无需操作。";

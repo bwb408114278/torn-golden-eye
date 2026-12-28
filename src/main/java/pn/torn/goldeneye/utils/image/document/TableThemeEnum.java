@@ -8,11 +8,8 @@ import java.util.List;
 /**
  * 表格文档主题注册表。
  *
- * <p>每个主题登记自己的文档类型标识与主题层CSS资源，通用基础层由注册表统一前置，
- * 文档类型到样式的解析只在此处发生。未注册的文档类型快速失败，不静默回退到其他主题。</p>
- *
  * @author Bai
- * @version 1.9.0
+ * @version 1.9.9
  * @since 2026.09.15
  */
 @AllArgsConstructor
@@ -32,7 +29,11 @@ public enum TableThemeEnum {
     /**
      * RW贡献榜主题：通用基础层 + RW贡献榜专有层
      */
-    RW_CONTRIBUTION("rw-contribution-table", "/table-image/rw-contribution-table.css");
+    RW_CONTRIBUTION("rw-contribution-table", "/table-image/rw-contribution-table.css"),
+    /**
+     * 拍卖行主题：通用基础层 + 拍卖行专有层（统一服务当前拍卖、拍卖历史与估价参考）
+     */
+    AUCTION("auction-table", "/table-image/auction-table.css");
 
     /**
      * 全部主题共用的通用基础层CSS资源，按层叠顺序位于主题层之前

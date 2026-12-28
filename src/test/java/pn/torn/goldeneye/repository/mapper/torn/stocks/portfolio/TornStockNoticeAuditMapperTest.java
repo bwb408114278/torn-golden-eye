@@ -14,6 +14,7 @@ import pn.torn.goldeneye.constants.torn.enums.stocks.portfolio.StockNoticeTypeEn
 import pn.torn.goldeneye.repository.dao.torn.stocks.portfolio.TornStockNoticeAuditDAO;
 import pn.torn.goldeneye.repository.model.torn.stocks.portfolio.TornStockNoticeAuditDO;
 import pn.torn.goldeneye.torn.service.stocks.alert.notice.StockNoticePayloadCanonicalizer;
+import pn.torn.goldeneye.torn.service.stocks.alert.notice.StockNoticeSendRecorder;
 import pn.torn.goldeneye.utils.image.render.html.PlaywrightBrowserManager;
 
 import java.time.LocalDate;
@@ -29,7 +30,7 @@ import static org.junit.jupiter.api.Assertions.*;
  * 证明第六批Review {@code R-ALPHA-PRE-001} 要求的组级状态闭包数据库级语义:
  * <ul>
  *   <li>组级领取后释放:两腿{@code send_status}与{@code rebalance_group_status}同步写入同一结果,
- *       尝试次数不被归零,释放后下一轮能够再次以完整两腿领取</li>
+ *       尝试次数不被归零;释放后未满5分钟重发间隔时处于失败冷却期不可重领,满间隔后可再次以完整两腿领取</li>
  *   <li>组级租约恢复:同一次租约的完整两腿同步恢复为同一组状态,{@code claim_time == staleBefore}不恢复,
  *       恢复后未归零尝试次数且可重试组能够再次完整领取</li>
  *   <li>组级领取只接受恰好两腿、尝试次数相同且组状态按兼容口径一致的完整组</li>
@@ -45,7 +46,7 @@ import static org.junit.jupiter.api.Assertions.*;
  * 不使用{@code setval}、手工ID、逻辑删除冒充清理或{@code @Disabled}。
  *
  * @author Bai
- * @version 1.6.1
+ * @version 1.9.10
  * @since 2026.09.13
  */
 @SpringBootTest
@@ -244,7 +245,7 @@ class TornStockNoticeAuditMapperTest {
         TornStockNoticeAuditDO persisted = noticeAuditDao.getById(summary.getId());
         assertNull(persisted.getRebalanceGroupStatus(), "普通通知组状态必须保持null");
         assertNull(persisted.getRebalanceGroupError(), "普通通知组级原因必须保持null");
-        assertTrue(noticeAuditDao.selectSendableNotices().stream()
+        assertTrue(noticeAuditDao.selectSendableNotices(BUSINESS_NOW.minusMinutes(5)).stream()
                         .anyMatch(notice -> summary.getId().equals(notice.getId())),
                 "新增组状态列不得影响既有普通通知的可发送读取");
     }
@@ -258,7 +259,7 @@ class TornStockNoticeAuditMapperTest {
         Long buyLegId = insertLeg(associationId, "BUY", 2, 910102L,
                 StockNoticeStatusEnum.PENDING.getCode(), 0, null, null);
         assertEquals(2, noticeAuditDao.claimByRebalanceAssociationId(associationId, "it-release",
-                BUSINESS_NOW), "完整两腿必须可被组级领取");
+                BUSINESS_NOW, BUSINESS_NOW.minusMinutes(5)), "完整两腿必须可被组级领取");
 
         assertEquals(2, noticeAuditDao.releaseClaim("it-release", BUSINESS_NOW),
                 "本领取标识持有完整两腿时必须一次同步释放两腿");
@@ -272,9 +273,12 @@ class TornStockNoticeAuditMapperTest {
             assertEquals(BUSINESS_NOW, leg.getUpdateTime(), "更新时间必须等于调用方传入的业务时间");
         }
 
-        assertEquals(2, noticeAuditDao.claimByRebalanceAssociationId(associationId, "it-release-2",
-                        BUSINESS_NOW),
-                "释放后下一轮必须能够再次以完整两腿领取,组状态不得锁死自动重试");
+        assertEquals(0, noticeAuditDao.claimByRebalanceAssociationId(associationId, "it-release-2",
+                        BUSINESS_NOW, BUSINESS_NOW.minusMinutes(5)),
+                "释放后未满5分钟重发间隔时仍处于失败冷却期,立即重领必须返回0");
+        assertEquals(2, noticeAuditDao.claimByRebalanceAssociationId(associationId, "it-release-3",
+                        BUSINESS_NOW.plusMinutes(5), BUSINESS_NOW),
+                "满5分钟重发间隔后必须能够再次以完整两腿领取,组状态不得锁死自动重试");
         for (Long legId : List.of(sellLegId, buyLegId)) {
             assertEquals(StockNoticeRebalanceGroupStatusEnum.SENDING.getCode(),
                     noticeAuditDao.getById(legId).getRebalanceGroupStatus(),
@@ -328,19 +332,19 @@ class TornStockNoticeAuditMapperTest {
 
         String retryAssociation = newAssociationId();
         Long retrySellLegId = insertLeg(retryAssociation, "SELL", 1, 910121L,
-                StockNoticeStatusEnum.PENDING.getCode(), 0, null, null);
+                StockNoticeStatusEnum.PENDING.getCode(), 2, null, null);
         Long retryBuyLegId = insertLeg(retryAssociation, "BUY", 2, 910122L,
-                StockNoticeStatusEnum.PENDING.getCode(), 0, null, null);
+                StockNoticeStatusEnum.PENDING.getCode(), 2, null, null);
         assertEquals(2, noticeAuditDao.claimByRebalanceAssociationId(retryAssociation, "it-stale-retry",
-                staleClaimAt), "夹具组必须通过真实组级领取进入同一次租约");
+                staleClaimAt, staleClaimAt.minusMinutes(5)), "夹具组必须通过真实组级领取进入同一次租约");
 
         String finalAssociation = newAssociationId();
         Long finalSellLegId = insertLeg(finalAssociation, "SELL", 1, 910123L,
-                StockNoticeStatusEnum.PENDING.getCode(), 2, null, null);
+                StockNoticeStatusEnum.PENDING.getCode(), StockNoticeSendRecorder.MAX_SEND_ATTEMPTS - 1, null, null);
         Long finalBuyLegId = insertLeg(finalAssociation, "BUY", 2, 910124L,
-                StockNoticeStatusEnum.PENDING.getCode(), 2, null, null);
+                StockNoticeStatusEnum.PENDING.getCode(), StockNoticeSendRecorder.MAX_SEND_ATTEMPTS - 1, null, null);
         assertEquals(2, noticeAuditDao.claimByRebalanceAssociationId(finalAssociation, "it-stale-final",
-                staleClaimAt));
+                staleClaimAt, staleClaimAt.minusMinutes(5)));
 
         String boundaryAssociation = newAssociationId();
         Long boundarySellLegId = insertLeg(boundaryAssociation, "SELL", 1, 910125L,
@@ -348,7 +352,8 @@ class TornStockNoticeAuditMapperTest {
         Long boundaryBuyLegId = insertLeg(boundaryAssociation, "BUY", 2, 910126L,
                 StockNoticeStatusEnum.PENDING.getCode(), 0, null, null);
         assertEquals(2, noticeAuditDao.claimByRebalanceAssociationId(boundaryAssociation, "it-stale-boundary",
-                staleBoundary), "边界夹具的领取时间必须恰好等于租约截止时间");
+                staleBoundary, staleBoundary.minusMinutes(5)),
+                "边界夹具的领取时间必须恰好等于租约截止时间");
 
         assertTrue(noticeAuditDao.recoverStaleClaims(staleBoundary, BUSINESS_NOW) >= 2,
                 "同一租约的完整超时组必须被恢复");
@@ -358,7 +363,7 @@ class TornStockNoticeAuditMapperTest {
             assertEquals(StockNoticeStatusEnum.FAILED_RETRYABLE.getCode(), leg.getSendStatus());
             assertEquals(StockNoticeRebalanceGroupStatusEnum.FAILED_RETRYABLE.getCode(),
                     leg.getRebalanceGroupStatus(), "未达上限时组状态必须与腿状态同步恢复");
-            assertEquals(1, leg.getSendAttemptCount(), "恢复不得归零尝试次数");
+            assertEquals(3, leg.getSendAttemptCount(), "恢复不得归零尝试次数");
             assertEquals(BUSINESS_NOW, leg.getUpdateTime());
         }
         for (Long legId : List.of(finalSellLegId, finalBuyLegId)) {
@@ -366,7 +371,7 @@ class TornStockNoticeAuditMapperTest {
             assertEquals(StockNoticeStatusEnum.FAILED_FINAL.getCode(), leg.getSendStatus());
             assertEquals(StockNoticeRebalanceGroupStatusEnum.FAILED_FINAL.getCode(), leg.getRebalanceGroupStatus(),
                     "达到上限时两腿组状态必须同步进入最终失败");
-            assertEquals(3, leg.getSendAttemptCount());
+            assertEquals(StockNoticeSendRecorder.MAX_SEND_ATTEMPTS, leg.getSendAttemptCount());
         }
         for (Long legId : List.of(boundarySellLegId, boundaryBuyLegId)) {
             TornStockNoticeAuditDO leg = noticeAuditDao.getById(legId);
@@ -376,7 +381,7 @@ class TornStockNoticeAuditMapperTest {
         }
 
         assertEquals(2, noticeAuditDao.claimByRebalanceAssociationId(retryAssociation, "it-stale-retry-2",
-                        BUSINESS_NOW),
+                        BUSINESS_NOW, BUSINESS_NOW.minusMinutes(5)),
                 "租约恢复后的组必须能够再次以完整两腿领取");
     }
 
@@ -455,7 +460,7 @@ class TornStockNoticeAuditMapperTest {
                 StockNoticeRebalanceGroupStatusEnum.FAILED_RETRYABLE.getCode());
 
         assertEquals(0, noticeAuditDao.claimByRebalanceAssociationId(attemptsAssociation, "it-claim-diverged",
-                        BUSINESS_NOW),
+                        BUSINESS_NOW, BUSINESS_NOW.minusMinutes(5)),
                 "两腿尝试次数不同的组不得进入发送流程");
         assertEquals(StockNoticeStatusEnum.FAILED_RETRYABLE.getCode(),
                 noticeAuditDao.getById(attemptsSellLegId).getSendStatus());
@@ -467,7 +472,7 @@ class TornStockNoticeAuditMapperTest {
         insertLeg(statusAssociation, "BUY", 2, 910154L, StockNoticeStatusEnum.PENDING.getCode(), 0, null,
                 StockNoticeRebalanceGroupStatusEnum.FAILED_RETRYABLE.getCode());
         assertEquals(0, noticeAuditDao.claimByRebalanceAssociationId(statusAssociation, "it-claim-status",
-                        BUSINESS_NOW),
+                        BUSINESS_NOW, BUSINESS_NOW.minusMinutes(5)),
                 "两腿组状态不一致的组不得进入发送流程");
 
         String nullStatusAssociation = newAssociationId();
@@ -476,7 +481,7 @@ class TornStockNoticeAuditMapperTest {
         Long nullStatusBuyLegId = insertLeg(nullStatusAssociation, "BUY", 2, 910156L,
                 StockNoticeStatusEnum.PENDING.getCode(), 0, null, null);
         assertEquals(2, noticeAuditDao.claimByRebalanceAssociationId(nullStatusAssociation, "it-claim-null",
-                        BUSINESS_NOW),
+                        BUSINESS_NOW, BUSINESS_NOW.minusMinutes(5)),
                 "两腿组状态均为NULL必须按历史兼容口径视为PENDING并允许领取");
         assertEquals(StockNoticeRebalanceGroupStatusEnum.SENDING.getCode(),
                 noticeAuditDao.getById(nullStatusSellLegId).getRebalanceGroupStatus());

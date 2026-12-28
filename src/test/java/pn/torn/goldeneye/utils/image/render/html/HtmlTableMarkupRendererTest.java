@@ -12,7 +12,7 @@ import static org.junit.jupiter.api.Assertions.*;
  * 固定HTML结构、转义和枚举样式映射测试。
  *
  * @author Bai
- * @version 1.9.0
+ * @version 1.9.9
  * @since 2026.08.31
  */
 @DisplayName("HTML表格标记渲染测试")
@@ -171,6 +171,24 @@ class HtmlTableMarkupRendererTest {
         assertTrue(html.contains("<span class=\"slot-part-trailing\">76 &lt;6&gt;</span>"));
         assertFalse(html.contains("<script"));
         assertFalse(html.contains("href="));
+        assertFalse(html.contains("style="));
+    }
+
+    @Test
+    @DisplayName("拍卖行主题与稀有度样式应映射为固定class")
+    void shouldRenderAuctionThemeAndRarityClassNames() {
+        List<TableCell> cells = List.of(
+                new TableCell("黄武", TableCellStyleEnum.AUCTION_YELLOW, 1, 1, TableTextOverflowEnum.CLIP),
+                new TableCell("橙武", TableCellStyleEnum.AUCTION_ORANGE, 1, 1, TableTextOverflowEnum.CLIP),
+                new TableCell("红武", TableCellStyleEnum.AUCTION_RED, 1, 1, TableTextOverflowEnum.CLIP),
+                new TableCell("白板", TableCellStyleEnum.AUCTION_NONE, 1, 1, TableTextOverflowEnum.CLIP));
+        String html = renderer.render(new TableDocument("当前拍卖", List.of(new TableRow(cells)), 1600,
+                TableThemeEnum.AUCTION.getDocumentType()));
+
+        assertTrue(html.contains("cell-auction-yellow"));
+        assertTrue(html.contains("cell-auction-orange"));
+        assertTrue(html.contains("cell-auction-red"));
+        assertTrue(html.contains("cell-auction-none"));
         assertFalse(html.contains("style="));
     }
 }

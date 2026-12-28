@@ -6,11 +6,10 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.MethodSource;
-import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import pn.torn.goldeneye.constants.torn.enums.stocks.portfolio.StockBatchStatusEnum;
 import pn.torn.goldeneye.constants.torn.enums.stocks.portfolio.StockLedgerTypeEnum;
 import pn.torn.goldeneye.constants.torn.enums.stocks.portfolio.StockSlotStatusEnum;
-import pn.torn.goldeneye.repository.dao.torn.stocks.portfolio.TornStockPortfolioSlotDAO;
 import pn.torn.goldeneye.repository.model.torn.stocks.portfolio.TornStockPortfolioSlotDO;
 import pn.torn.goldeneye.repository.model.torn.stocks.portfolio.TornStockVirtualBatchDO;
 
@@ -30,7 +29,7 @@ import static org.junit.jupiter.api.Assertions.*;
  * 入场过期时间计算以及组合权益计算。静态方法直接调用,实例方法通过 Mockito mock DAO 构造服务实例。
  *
  * @author Bai
- * @version 1.6.1
+ * @version 1.10.0
  * @since 2026.07.24
  */
 @ExtendWith(MockitoExtension.class)
@@ -40,9 +39,6 @@ class StockPortfolioServiceTest {
      * 跨组合结算用例使用的结算价格。
      */
     private static final BigDecimal SETTLEMENT_PRICE = new BigDecimal("110.00");
-
-    @Mock
-    private TornStockPortfolioSlotDAO portfolioSlotDao;
 
     private StockPortfolioService portfolioService;
 
@@ -321,6 +317,85 @@ class StockPortfolioServiceTest {
         assertEquals(7L, formalSlot.getCurrentBatchId());
     }
 
+    @Test
+    @DisplayName("组合参数与账本_ VIP_BETA为1槽100亿且只识别FORMAL+VIP_BETA")
+    void vipBetaPortfolioParametersAndLedger_areCompatible() {
+        assertEquals("VIP_BETA", StockPortfolioService.VIP_BETA_PORTFOLIO_CODE);
+        assertEquals(1, StockPortfolioService.VIP_BETA_SLOT_COUNT);
+        assertEquals(0, new BigDecimal("10000000000.00").compareTo(StockPortfolioService.VIP_BETA_INITIAL_CASH));
+        assertTrue(StockPortfolioService.isBetaPortfolio(StockPortfolioService.VIP_BETA_PORTFOLIO_CODE));
+        assertFalse(StockPortfolioService.isBetaPortfolio(StockPortfolioService.VIP_ALPHA_PORTFOLIO_CODE));
+        assertFalse(StockPortfolioService.isBetaPortfolio(null));
+
+        TornStockVirtualBatchDO betaBatch = new TornStockVirtualBatchDO();
+        betaBatch.setLedgerType(StockLedgerTypeEnum.FORMAL.getCode());
+        betaBatch.setPortfolioCode(StockPortfolioService.VIP_BETA_PORTFOLIO_CODE);
+        assertTrue(StockPortfolioService.isBetaLedger(betaBatch));
+        assertFalse(StockPortfolioService.isAlphaLedger(betaBatch), "β批次不得落入α语义");
+        assertFalse(StockPortfolioService.isFormalBatch(betaBatch), "β批次不得落入旧版正式语义");
+
+        betaBatch.setLedgerType(StockLedgerTypeEnum.ALPHA_SHADOW.getCode());
+        assertFalse(StockPortfolioService.isBetaLedger(betaBatch), "非FORMAL账本不得识别为β账本");
+        assertFalse(StockPortfolioService.isBetaLedger(null));
+    }
+
+    @Test
+    @DisplayName("策略退役平仓_ β批次按0.999扣费结算回原槽并退役槽位与批次")
+    void retireSlotBacked_vipBeta_preservesCashAndRetiresSlotAndBatch() {
+        TornStockVirtualBatchDO batch = betaSettlementBatch(9L, "BETA-9");
+        batch.setBatchStatus(StockBatchStatusEnum.OPEN.getCode());
+        TornStockPortfolioSlotDO slot = buildOccupiedSlot(1, new BigDecimal("500.00"));
+        slot.setPortfolioCode(StockPortfolioService.VIP_BETA_PORTFOLIO_CODE);
+        slot.setInitialCash(StockPortfolioService.VIP_BETA_INITIAL_CASH);
+        slot.setCurrentBatchId(9L);
+        LocalDateTime exitTime = LocalDateTime.of(2027, 1, 1, 8, 0);
+        String exitReason = "STRATEGY_RETIRED";
+        BigDecimal exitPrice = new BigDecimal("110.00");
+
+        BigDecimal proceeds = portfolioService.retireSlotBacked(slot, batch, exitPrice, exitTime, exitReason);
+
+        BigDecimal expectedProceeds = new BigDecimal("549.45");
+        BigDecimal expectedAvailable = new BigDecimal("500.00").add(expectedProceeds);
+        assertEquals(0, expectedProceeds.compareTo(proceeds), "卖出所得应按0.999扣费");
+        assertEquals(0, expectedAvailable.compareTo(slot.getAvailableCash()),
+                "原槽可用现金应等于批次余款加扣费后卖出所得");
+        assertEquals(0, slot.getAvailableCash().compareTo(batch.getRemainingCash().add(proceeds)),
+                "退役平仓必须满足槽位资金守恒");
+        assertEquals(0, StockPortfolioService.VIP_BETA_INITIAL_CASH.compareTo(slot.getInitialCash()),
+                "初始资金不得被退役平仓改写");
+        assertEquals(0, BigDecimal.ZERO.compareTo(slot.getReservedCash()), "预留资金应清零");
+        assertEquals(StockSlotStatusEnum.RETIRED.getCode(), slot.getSlotStatus());
+        assertNull(slot.getCurrentBatchId(), "槽位应解绑当前批次");
+        assertEquals(StockBatchStatusEnum.CLOSED_RETIRED.getCode(), batch.getBatchStatus());
+        assertEquals(exitTime, batch.getExitTime());
+        assertEquals(0, exitPrice.compareTo(batch.getExitReferencePrice()));
+        assertEquals(exitReason, batch.getExitReason());
+        assertEquals(0, proceeds.compareTo(batch.getSellProceeds()));
+        assertEquals(0, StockPortfolioService.calculateNetReturn(new BigDecimal("100.00"), exitPrice)
+                .compareTo(batch.getNetReturn()), "批次净收益率应与退出价匹配");
+        assertFalse(StockBatchStatusEnum.CLOSED_RETIRED.isActive());
+    }
+
+    @Test
+    @DisplayName("策略退役平仓_ 跨组合绑定拒绝结算且不修改槽位与批次")
+    void retireSlotBacked_crossPortfolio_rejectedWithoutMutation() {
+        TornStockVirtualBatchDO betaBatch = betaSettlementBatch(9L, "BETA-9");
+        TornStockPortfolioSlotDO alphaSlot = buildOccupiedSlot(1, new BigDecimal("500.00"));
+        alphaSlot.setPortfolioCode(StockPortfolioService.VIP_ALPHA_PORTFOLIO_CODE);
+        alphaSlot.setInitialCash(StockPortfolioService.VIP_ALPHA_INITIAL_CASH);
+        alphaSlot.setCurrentBatchId(9L);
+        LocalDateTime exitTime = LocalDateTime.of(2027, 1, 1, 8, 0);
+
+        assertThrows(IllegalStateException.class, () -> portfolioService.retireSlotBacked(
+                alphaSlot, betaBatch, SETTLEMENT_PRICE, exitTime, "STRATEGY_RETIRED"));
+
+        assertEquals(0, new BigDecimal("500.00").compareTo(alphaSlot.getAvailableCash()));
+        assertEquals(StockSlotStatusEnum.OCCUPIED.getCode(), alphaSlot.getSlotStatus());
+        assertEquals(9L, alphaSlot.getCurrentBatchId());
+        assertNull(betaBatch.getBatchStatus(), "校验失败不得改写批次状态");
+        assertNull(betaBatch.getExitTime(), "校验失败不得写入退出时间");
+    }
+
     /**
      * 构建同股(1001)、同槽位形状、指定组合编码的待结算批次。
      *
@@ -341,6 +416,19 @@ class StockPortfolioServiceTest {
         batch.setEntryReferencePrice(new BigDecimal("100.00"));
         batch.setExpectedExitBarTime(LocalDateTime.of(2026, 9, 5, 0, 15));
         batch.setRemainingCash(new BigDecimal("500.00"));
+        return batch;
+    }
+
+    /**
+     * 构建绑定VIP_BETA组合的待退役批次(与α待结算批次同形状,仅组合编码不同)。
+     *
+     * @param id      批次ID
+     * @param batchNo 批次编号
+     * @return VIP_BETA待退役批次
+     */
+    private TornStockVirtualBatchDO betaSettlementBatch(Long id, String batchNo) {
+        TornStockVirtualBatchDO batch = alphaSettlementBatch(id, batchNo);
+        batch.setPortfolioCode(StockPortfolioService.VIP_BETA_PORTFOLIO_CODE);
         return batch;
     }
 

@@ -19,7 +19,7 @@ import java.time.LocalDateTime;
  * 峰谷价格、MFE/MAE、动态卖出状态机以及平仓收益等全量字段。
  *
  * @author Bai
- * @version 1.6.1
+ * @version 1.10.0
  * @since 2026.07.24
  */
 @Data
@@ -39,7 +39,7 @@ public class TornStockVirtualBatchDO extends BaseDO {
      */
     private String ledgerType;
     /**
-     * 所属组合编码(VIP_FORMAL、VIP_ALPHA或VIP_SHADOW_CANDIDATE)。
+     * 所属组合编码(VIP_FORMAL、VIP_ALPHA、VIP_BETA、VIP_ALPHA_SHADOW或VIP_SHADOW_CANDIDATE)。
      */
     @TableField("portfolio_code")
     private String portfolioCode;
@@ -66,7 +66,7 @@ public class TornStockVirtualBatchDO extends BaseDO {
     private BigDecimal qualityScore;
     /**
      * 批次状态(ENTRY_PENDING/OPEN/DATA_STALE/EXIT_PENDING/DATA_STALE_EXIT/
-     * CLOSED_TARGET/CLOSED_RANGE/CLOSED_RISK/CLOSED_TIME/CLOSED_DYNAMIC/CLOSED_ROTATION/ADMIN_CLOSED/CANCELLED)
+     * CLOSED_TARGET/CLOSED_RANGE/CLOSED_RISK/CLOSED_TIME/CLOSED_DYNAMIC/CLOSED_ROTATION/CLOSED_RETIRED/ADMIN_CLOSED/CANCELLED)
      */
     private String batchStatus;
     /**

@@ -25,7 +25,7 @@ import java.util.List;
  * 经济性不写金额，统一由百分制评分徽章承载。</p>
  *
  * @author Bai
- * @version 1.9.4
+ * @version 1.9.7
  * @since 2025.11.24
  */
 @Component
@@ -157,15 +157,33 @@ public class TornOcRecommendManager {
             reasons.add("新队");
         }
 
-        // 成功率
-        if (passRate >= EXCELLENT_PASS_RATE) {
-            reasons.add("超高成功率");
-        } else if (passRate >= HIGH_PASS_RATE) {
-            reasons.add("高成功率");
-        } else {
-            reasons.add("成功率达标");
-        }
-
+        reasons.add(passRateReason(passRate));
         return String.join("、", reasons);
+    }
+
+    /**
+     * 构建同队换岗理由：成员已经在队里，不再把整队准备时间写成个人等待时间。
+     *
+     * @param passRate 展示用的成功率
+     * @return 队内换岗与成功率档位
+     */
+    public String buildPositionChangeReason(int passRate) {
+        return String.join("、", "队内换岗", passRateReason(passRate));
+    }
+
+    /**
+     * 将成员成功率转换为既有展示档位。
+     *
+     * @param passRate 成员成功率
+     * @return 成功率展示文案
+     */
+    private String passRateReason(int passRate) {
+        if (passRate >= EXCELLENT_PASS_RATE) {
+            return "超高成功率";
+        }
+        if (passRate >= HIGH_PASS_RATE) {
+            return "高成功率";
+        }
+        return "成功率达标";
     }
 }

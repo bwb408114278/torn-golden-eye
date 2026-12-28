@@ -16,7 +16,7 @@ import static org.junit.jupiter.api.Assertions.*;
  * 同时验证 StockBatchStatusEnum.isActive() 与 StockMaturityEnum.isUsable() 的状态判定。
  *
  * @author Bai
- * @version 1.2.13
+ * @version 1.10.0
  * @since 2026.07.24
  */
 @DisplayName("股票组合枚举映射测试")
@@ -255,6 +255,24 @@ class StockPortfolioEnumTest {
         assertFalse(StockBatchStatusEnum.CLOSED_ROTATION.isActive(), "CLOSED_ROTATION应非活跃");
         assertFalse(StockBatchStatusEnum.ADMIN_CLOSED.isActive(), "ADMIN_CLOSED应非活跃");
         assertFalse(StockBatchStatusEnum.CANCELLED.isActive(), "CANCELLED应非活跃");
+        assertFalse(StockBatchStatusEnum.CLOSED_RETIRED.isActive(), "CLOSED_RETIRED应非活跃");
+    }
+
+    @Test
+    @DisplayName("退役与β相关枚举_ 新增状态编码与通知类型映射正确")
+    void retiredAndBetaEnums_codesAndDisplays_mappedCorrectly() {
+        assertEquals("CLOSED_RETIRED", StockBatchStatusEnum.CLOSED_RETIRED.getCode());
+        assertEquals("策略退役平仓", StockBatchStatusEnum.CLOSED_RETIRED.getChineseDisplay());
+        assertEquals(StockBatchStatusEnum.CLOSED_RETIRED, StockBatchStatusEnum.fromCode("CLOSED_RETIRED"));
+        assertEquals("RETIRED", StockSlotStatusEnum.RETIRED.getCode());
+        assertEquals("已退役", StockSlotStatusEnum.RETIRED.getChineseDisplay());
+        assertEquals(StockSlotStatusEnum.RETIRED, StockSlotStatusEnum.fromCode("RETIRED"));
+        assertEquals("BETA_ENTRY", StockNoticeTypeEnum.BETA_ENTRY.getCode());
+        assertEquals("β建仓提醒", StockNoticeTypeEnum.BETA_ENTRY.getChineseDisplay());
+        assertEquals("BETA_REBALANCE", StockNoticeTypeEnum.BETA_REBALANCE.getCode());
+        assertEquals("β换仓提醒", StockNoticeTypeEnum.BETA_REBALANCE.getChineseDisplay());
+        assertEquals("BETA_CUTOVER", StockNoticeTypeEnum.BETA_CUTOVER.getCode());
+        assertEquals("α退役切换β公告", StockNoticeTypeEnum.BETA_CUTOVER.getChineseDisplay());
     }
 
     // ==================== StockMaturityEnum.isUsable ====================

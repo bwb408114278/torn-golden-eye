@@ -14,7 +14,7 @@ import java.math.BigDecimal;
  * 虚拟批次字段组装器，将服务层事实转换为数据库批次字段。
  *
  * @author Bai
- * @version 1.6.5
+ * @version 1.10.0
  * @since 2026.07.29
  */
 @NoArgsConstructor(access = AccessLevel.NONE)
@@ -44,8 +44,8 @@ public final class StockVirtualBatchAssembler {
                 : fields.getEntryTime().plusMinutes(StockNoticeComposeService.FOLLOW_MINUTES));
         batch.setFollowMaxPrice(fields.getEntryReferencePrice() == null ? null
                 : fields.getEntryReferencePrice().multiply(StockNoticeComposeService.FOLLOW_PRICE_MULTIPLIER));
-        // α账本(正式α与α影子)已在入场/换仓阶段冻结Alpha规则身份,公共组装只补成交事实,不得覆盖为旧版默认值
-        if (!StockPortfolioService.isAlphaLedger(batch)) {
+        // α/β账本已在入场/换仓/切流阶段冻结各自规则身份,公共组装只补成交事实,不得覆盖为旧版默认值
+        if (!StockPortfolioService.isAlphaLedger(batch) && !StockPortfolioService.isBetaLedger(batch)) {
             applyLegacyRuleVersions(batch);
         }
     }
@@ -53,7 +53,7 @@ public final class StockVirtualBatchAssembler {
     /**
      * 写入旧版正式组合的四个默认规则版本。
      * <p>
-     * 只供非α账本批次({@code VIP_FORMAL}等)使用;α账本批次(正式α与α影子)的组合、主策略与
+     * 只供非α/β账本批次({@code VIP_FORMAL}等)使用;α与β账本批次的组合、主策略与
      * 四个规则版本由{@code StockAlphaBatchIdentity}在入场/换仓阶段冻结,公共成交组装不得覆盖。
      *
      * @param batch 批次DO

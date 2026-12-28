@@ -15,6 +15,7 @@ import pn.torn.goldeneye.repository.model.torn.stocks.portfolio.TornStockNoticeA
 import pn.torn.goldeneye.repository.model.torn.stocks.portfolio.TornStockPortfolioSlotDO;
 import pn.torn.goldeneye.repository.model.torn.stocks.portfolio.TornStockVirtualBatchDO;
 import pn.torn.goldeneye.torn.manager.setting.SysSettingManager;
+import pn.torn.goldeneye.torn.service.stocks.alert.beta.config.StockBetaRuntimeGate;
 import pn.torn.goldeneye.torn.service.stocks.alert.market.Stock15mBarBuildService;
 import pn.torn.goldeneye.torn.service.stocks.alert.market.StockMarketClock;
 import pn.torn.goldeneye.torn.service.stocks.alert.notice.StockNoticeBotSender;
@@ -45,7 +46,7 @@ import static org.mockito.Mockito.*;
  * </ul>
  *
  * @author Bai
- * @version 1.6.6
+ * @version 1.10.0
  * @since 2026.07.17
  */
 @DisplayName("股票日报测试")
@@ -277,7 +278,8 @@ class StockDailySummaryServiceTest {
             saved.setId(9001L);
             return true;
         });
-        when(noticeDao.claimByIds(anyList(), anyString(), any(LocalDateTime.class))).thenReturn(1);
+        when(noticeDao.claimByIds(anyList(), anyString(), any(LocalDateTime.class),
+                any(LocalDateTime.class))).thenReturn(1);
         when(noticeDao.finalizePayload(any(), any(LocalDateTime.class))).thenReturn(1);
         when(sendService.sendSingleMessageResult(anyString()))
                 .thenReturn(StockNoticeBotSender.SendResult.successful());
@@ -304,6 +306,93 @@ class StockDailySummaryServiceTest {
         service.executeDailySummary();
 
         verify(sendService, never()).sendSingleMessageResult(anyString());
+    }
+
+    @Test
+    @DisplayName("β启用且摘要日期不早于切流自然日_仅查询VIP_BETA并渲染β正式组合单段")
+    void buildSummaryData_betaDate_routesToBetaOnly() {
+        TornStockPortfolioSlotDAO slotDao = mock(TornStockPortfolioSlotDAO.class);
+        TornStockVirtualBatchDAO batchDao = mock(TornStockVirtualBatchDAO.class);
+        TornStockMarketBar15mDAO barDao = mock(TornStockMarketBar15mDAO.class);
+        StockBetaRuntimeGate betaRuntimeGate = mock(StockBetaRuntimeGate.class);
+        when(betaRuntimeGate.isBetaEnabled()).thenReturn(true);
+        when(betaRuntimeGate.getCutoverTime()).thenReturn(LocalDateTime.of(2027, 1, 1, 8, 0));
+        LocalDate betaDate = LocalDate.of(2027, 1, 1);
+        TornStockPortfolioSlotDO betaSlot = slot(21L, new BigDecimal("1000000000.00"), BigDecimal.ZERO);
+        betaSlot.setPortfolioCode(StockPortfolioService.VIP_BETA_PORTFOLIO_CODE);
+        when(slotDao.selectAllByPortfolioCode(StockPortfolioService.VIP_BETA_PORTFOLIO_CODE))
+                .thenReturn(List.of(betaSlot));
+        when(batchDao.selectActiveAlphaBatches(StockPortfolioService.VIP_BETA_PORTFOLIO_CODE))
+                .thenReturn(List.of(openBatch(7, "CNC", 21L)));
+        when(batchDao.selectAlphaActionBatches(eq(StockPortfolioService.VIP_BETA_PORTFOLIO_CODE), any(), any()))
+                .thenReturn(List.of());
+        when(barDao.selectLatestUsableByStocks(anyList(), any(), any(),
+                eq(Stock15mBarBuildService.BUILD_VERSION)))
+                .thenReturn(List.of(usableBar(7, new BigDecimal("830.00"))));
+        StockDailySummaryService service = serviceWithGate(slotDao, batchDao, barDao, betaRuntimeGate);
+
+        StockDailySummaryService.DailySummaryData data = service.buildSummaryData(betaDate);
+
+        assertNotNull(data.beta());
+        assertNull(data.alpha());
+        assertNull(data.alphaShadow());
+        assertEquals(StockPortfolioService.VIP_BETA_PORTFOLIO_CODE, data.beta().portfolioCode());
+        assertEquals(StockPortfolioService.VIP_BETA_SLOT_COUNT, data.beta().slotCount());
+        assertEquals(1, data.beta().occupiedSlots());
+        verify(batchDao, never()).selectActiveAlphaBatches(StockPortfolioService.VIP_ALPHA_PORTFOLIO_CODE);
+        verify(batchDao, never()).selectActiveAlphaBatches(StockPortfolioService.VIP_ALPHA_SHADOW_PORTFOLIO_CODE);
+        String summaryText = service.buildSummaryText(data);
+        assertTrue(summaryText.contains("β 正式组合（1槽）"), "标题必须为β正式组合单段");
+        assertFalse(summaryText.contains("α 正式组合"), "不得再拼已退役α段");
+        assertFalse(summaryText.contains("α 影子组合"), "不得再拼已退役影子段");
+        assertTrue(summaryText.contains("- 当前持仓：CNC @ 826.26"));
+    }
+
+    @Test
+    @DisplayName("β启用但摘要日期早于切流自然日_切流日发出的旧年日报仍走α与影子两段")
+    void buildSummaryData_beforeCutoverDate_keepsAlphaAndShadow() {
+        TornStockPortfolioSlotDAO slotDao = mock(TornStockPortfolioSlotDAO.class);
+        TornStockVirtualBatchDAO batchDao = mock(TornStockVirtualBatchDAO.class);
+        TornStockMarketBar15mDAO barDao = mock(TornStockMarketBar15mDAO.class);
+        StockBetaRuntimeGate betaRuntimeGate = mock(StockBetaRuntimeGate.class);
+        when(betaRuntimeGate.isBetaEnabled()).thenReturn(true);
+        when(betaRuntimeGate.getCutoverTime()).thenReturn(LocalDateTime.of(2027, 1, 1, 8, 0));
+        when(slotDao.selectAllByPortfolioCode(StockPortfolioService.VIP_ALPHA_PORTFOLIO_CODE))
+                .thenReturn(List.of(alphaSlot()));
+        when(slotDao.selectAllByPortfolioCode(StockPortfolioService.VIP_ALPHA_SHADOW_PORTFOLIO_CODE))
+                .thenReturn(List.of());
+        when(batchDao.selectActiveAlphaBatches(anyString())).thenReturn(List.of());
+        when(batchDao.selectAlphaActionBatches(anyString(), any(), any())).thenReturn(List.of());
+        StockDailySummaryService service = serviceWithGate(slotDao, batchDao, barDao, betaRuntimeGate);
+
+        StockDailySummaryService.DailySummaryData data = service.buildSummaryData(LocalDate.of(2026, 12, 31));
+
+        assertNotNull(data.alpha(), "2026-12-31日报必须保留α正式段");
+        assertNotNull(data.alphaShadow(), "2026-12-31日报必须保留α影子段");
+        assertNull(data.beta());
+        verify(batchDao, never()).selectActiveAlphaBatches(StockPortfolioService.VIP_BETA_PORTFOLIO_CODE);
+    }
+
+    /**
+     * 使用指定β运行时门禁组装日报服务。
+     *
+     * @param slotDao         槽位DAO
+     * @param batchDao        批次DAO
+     * @param barDao          行情DAO
+     * @param betaRuntimeGate β运行时门禁
+     * @return 日报服务
+     */
+    private StockDailySummaryService serviceWithGate(TornStockPortfolioSlotDAO slotDao,
+                                                     TornStockVirtualBatchDAO batchDao,
+                                                     TornStockMarketBar15mDAO barDao,
+                                                     StockBetaRuntimeGate betaRuntimeGate) {
+        StockMarketClock marketClock = fixedMarketClock();
+        StockDailySummaryQueryService queryService = new StockDailySummaryQueryService(slotDao, batchDao, barDao,
+                marketClock, new PortfolioEquityCalculator(new StockPortfolioService()),
+                new DailySummaryMetricsCalculator(), betaRuntimeGate);
+        StockDailySummaryNoticeService noticeService = mock(StockDailySummaryNoticeService.class);
+        return new StockDailySummaryService(queryService, new StockDailySummaryRenderer(), noticeService,
+                marketClock, mock(ProjectProperty.class), mock(SysSettingManager.class));
     }
 
     /**
@@ -387,7 +476,7 @@ class StockDailySummaryServiceTest {
                                              SysSettingManager sysSettingManager) {
         StockDailySummaryQueryService queryService = new StockDailySummaryQueryService(slotDao, batchDao, barDao,
                 marketClock, new PortfolioEquityCalculator(new StockPortfolioService()),
-                new DailySummaryMetricsCalculator());
+                new DailySummaryMetricsCalculator(), mock(StockBetaRuntimeGate.class));
         StockDailySummaryNoticeService noticeService = new StockDailySummaryNoticeService(
                 noticeAuditDAO, new StockNoticeSendRecorder(noticeAuditDAO), sendService, marketClock,
                 projectProperty);

@@ -16,6 +16,7 @@ import pn.torn.goldeneye.repository.model.faction.oc.TornFactionOcUserDO;
 import pn.torn.goldeneye.repository.model.setting.TornSettingOcSlotDO;
 import pn.torn.goldeneye.repository.model.user.TornUserDO;
 import pn.torn.goldeneye.torn.manager.faction.crime.recommend.TornOcRecommendManager;
+import pn.torn.goldeneye.torn.manager.setting.TornSettingOcReassignManager;
 import pn.torn.goldeneye.torn.model.faction.crime.recommend.OcRecommendationVO;
 import pn.torn.goldeneye.torn.model.faction.crime.recommend.OcSlotEligibility;
 import pn.torn.goldeneye.torn.model.faction.crime.recommend.OcYieldEstimate;
@@ -28,20 +29,19 @@ import pn.torn.goldeneye.torn.service.faction.oc.recommend.rank.OcScarcityEstima
 import java.math.BigDecimal;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.*;
-import static org.mockito.Mockito.lenient;
-import static org.mockito.Mockito.mock;
-import static org.mockito.Mockito.when;
+import static org.mockito.Mockito.*;
 
 /**
  * OC分配服务测试：覆盖准入判定、停转队优先与共享OC对象不被改写。
  *
  * @author Bai
- * @version 1.9.5
+ * @version 1.9.6
  * @since 2026.08.20
  */
 @ExtendWith(MockitoExtension.class)
@@ -62,6 +62,8 @@ class TornOcAssignServiceTest {
     private TornFactionOcUserDAO ocUserDao;
     @Mock
     private TornUserDAO userDao;
+    @Mock
+    private TornSettingOcReassignManager ocReassignManager;
 
     private final OcRecommendRanker ranker = new OcRecommendRanker(new OcScarcityEstimator());
     private final OcFlowMarginService flowMarginService = mock(OcFlowMarginService.class,
@@ -75,7 +77,7 @@ class TornOcAssignServiceTest {
     @BeforeEach
     void setUp() {
         assignService = new TornOcAssignService(ocRecommendManager, yieldEstimatorRegistry, flowMarginService, ranker,
-                ocDao, ocSlotDao, ocUserDao, userDao);
+                ocDao, ocSlotDao, ocUserDao, userDao, ocReassignManager);
 
         user = new TornUserDO();
         user.setId(USER_ID);
@@ -98,7 +100,7 @@ class TornOcAssignServiceTest {
     }
 
     @Test
-    @DisplayName("大锅饭名单外的OC也能参与批量分配")
+    @DisplayName("没有大锅饭候选时名单外OC也能参与批量分配")
     void assign_shouldIncludeOcOutsideReassignRoster() {
         TornFactionOcDO oc = buildOc(1L, LocalDateTime.now().plusDays(1));
         TornFactionOcSlotDO slot = buildSlot(11L, oc.getId());
@@ -108,6 +110,41 @@ class TornOcAssignServiceTest {
                 FACTION_ID, Map.of(user, List.of(userData)));
 
         assertThat(result.get(user)).isNotNull();
+        assertThat(result.get(user).getOcId()).isEqualTo(1L);
+    }
+
+    @Test
+    @DisplayName("存在大锅饭候选时已停转名单外OC也不参与分配")
+    void assign_shouldOnlyUseReassignCandidatesWhenAvailable() {
+        TornFactionOcDO pausedOc = buildOc(1L, LocalDateTime.now().minusDays(1));
+        TornFactionOcDO reassignOc = buildOc(2L, LocalDateTime.now().plusDays(1));
+        stubCandidates(List.of(pausedOc, reassignOc),
+                List.of(buildSlot(11L, 1L), buildSlot(21L, 2L)),
+                Map.of(1L, estimate(100_000_000L, 6), 2L, estimate(300_000_000L, 6)));
+        when(ocReassignManager.getRotationOcNames(FACTION_ID)).thenReturn(List.of("OC2"));
+
+        Map<TornUserDO, OcRecommendationVO> result = assignService.assignUserList(
+                FACTION_ID, Map.of(user, List.of(userData)));
+
+        assertThat(result.get(user).getOcId()).isEqualTo(2L);
+    }
+
+    @Test
+    @DisplayName("大锅饭岗位能力不足时分配向下探索其他OC")
+    void assign_shouldFallbackWhenReassignCandidateIsIneligible() {
+        TornFactionOcDO pausedOc = buildOc(1L, LocalDateTime.now().minusDays(1));
+        TornFactionOcDO reassignOc = buildOc(2L, LocalDateTime.now().plusDays(1));
+        TornFactionOcSlotDO pausedSlot = buildSlot(11L, 1L);
+        TornFactionOcSlotDO reassignSlot = buildSlot(21L, 2L);
+        stubCandidates(List.of(pausedOc, reassignOc), List.of(pausedSlot, reassignSlot),
+                Map.of(1L, estimate(100_000_000L, 6), 2L, estimate(300_000_000L, 6)));
+        when(ocReassignManager.getRotationOcNames(FACTION_ID)).thenReturn(List.of("OC2"));
+        when(ocRecommendManager.resolveEligibility(FACTION_ID, reassignOc, reassignSlot, List.of(userData)))
+                .thenReturn(new OcSlotEligibility(setting, null));
+
+        Map<TornUserDO, OcRecommendationVO> result = assignService.assignUserList(
+                FACTION_ID, Map.of(user, List.of(userData)));
+
         assertThat(result.get(user).getOcId()).isEqualTo(1L);
     }
 
@@ -188,6 +225,35 @@ class TornOcAssignServiceTest {
 
         assertThat(result.get(user)).isNotNull();
         assertThat(result.get(user).getOcId()).isIn(firstOc.getId(), secondOc.getId());
+    }
+
+    @Test
+    @DisplayName("前序分配推进24小时后下一人改选更早队伍")
+    void assign_shouldUseAdvancedReadyTimeForNextUser() {
+        LocalDateTime now = LocalDateTime.now();
+        TornFactionOcDO firstOc = buildOc(1L, now.plusHours(1));
+        TornFactionOcDO secondOc = buildOc(2L, now.plusHours(2));
+        TornFactionOcSlotDO firstChoice = buildSlot(11L, firstOc.getId());
+        TornFactionOcSlotDO remainingFirstOc = buildSlot(12L, firstOc.getId());
+        TornFactionOcSlotDO secondChoice = buildSlot(21L, secondOc.getId());
+        stubCandidates(List.of(firstOc, secondOc), List.of(firstChoice, remainingFirstOc, secondChoice),
+                Map.of(1L, estimate(300_000_000L, 6), 2L, estimate(300_000_000L, 6)));
+
+        TornUserDO secondUser = new TornUserDO();
+        secondUser.setId(101L);
+        secondUser.setFactionId(FACTION_ID);
+        TornFactionOcUserDO secondUserData = new TornFactionOcUserDO();
+        secondUserData.setUserId(101L);
+        secondUserData.setFactionId(FACTION_ID);
+        secondUserData.setPassRate(80);
+        Map<TornUserDO, List<TornFactionOcUserDO>> users = new LinkedHashMap<>();
+        users.put(user, List.of(userData));
+        users.put(secondUser, List.of(secondUserData));
+
+        Map<TornUserDO, OcRecommendationVO> result = assignService.assignUserList(FACTION_ID, users);
+
+        assertThat(result.get(user).getOcId()).isEqualTo(1L);
+        assertThat(result.get(secondUser).getOcId()).isEqualTo(2L);
     }
 
     private void stubCandidates(List<TornFactionOcDO> ocs, List<TornFactionOcSlotDO> slots,
