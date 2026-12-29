@@ -29,7 +29,7 @@ import static org.junit.jupiter.api.Assertions.*;
  * OC刷新指令规划器测试。
  *
  * @author Bai
- * @version 1.3.0
+ * @version 1.10.0
  * @since 2026.08.15
  */
 @DisplayName("OC刷新指令规划")
@@ -46,9 +46,9 @@ class OcRefreshInstructionPlannerTest {
         OcRefreshInstructionPlan balanced = planner.plan(snapshot, OcPlanMode.BALANCED);
         OcRefreshInstructionPlan profit = planner.plan(snapshot, OcPlanMode.PROFIT);
 
-        assertEquals(2, conservative.normalRefreshCount());
-        assertEquals(2, balanced.normalRefreshCount());
-        assertEquals(2, profit.normalRefreshCount());
+        assertEquals(1, conservative.normalRefreshCount());
+        assertEquals(1, balanced.normalRefreshCount());
+        assertEquals(1, profit.normalRefreshCount());
         assertEquals(0, profit.highRefreshCount());
         assertEquals(OcConfigurationStatusEnum.VALID, profit.configurationStatus());
         assertEquals(OcProofStatusEnum.PROVEN_SAFE, profit.proofStatus());
@@ -104,6 +104,8 @@ class OcRefreshInstructionPlannerTest {
 
         assertEquals(0, result.normalRefreshCount());
         assertEquals(0, result.highRefreshCount());
+        assertEquals("帮派OC配置异常，请联系管理员检查", result.reason());
+        assertFalse(result.reason().contains("现在"), result.reason());
         assertTrue(result.warnings().stream().anyMatch(
                 warning -> warning.contains("容量比例")));
     }

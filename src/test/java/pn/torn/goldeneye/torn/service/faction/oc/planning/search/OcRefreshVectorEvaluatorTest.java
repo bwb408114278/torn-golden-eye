@@ -20,6 +20,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
+import java.util.stream.Stream;
 
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.ArgumentMatchers.*;
@@ -30,7 +31,7 @@ import static org.mockito.Mockito.when;
  * 保证释放最坏值和收益级停转相对零新增停转替代时间线基准的严格比较。
  *
  * @author Bai
- * @version 1.3.0
+ * @version 1.10.0
  * @since 2026.08.15
  */
 @DisplayName("刷新向量组合评估")
@@ -184,7 +185,7 @@ class OcRefreshVectorEvaluatorTest {
     }
 
     @Test
-    @DisplayName("替代匹配上限命中时收益级候选必须统一fail-closed")
+    @DisplayName("替代匹配上限命中不再使基准比较整体降级，但候选仍须通过收益准入")
     void shouldFailClosedProfitCandidateWhenAlternativesAreCapped() {
         when(scheduler.simulate(any(), anyList(), any(), anyBoolean(), any()))
                 .thenAnswer(invocation -> {
@@ -193,6 +194,9 @@ class OcRefreshVectorEvaluatorTest {
                     if (roots.isEmpty()) {
                         return feasibleResult(NOW.plusHours(1));
                     }
+                    if (roots.size() >= 2) {
+                        return infeasibleResult();
+                    }
                     if (allowedPause.isZero()
                             || allowedPause.equals(Duration.ofHours(6))) {
                         return infeasibleResult();
@@ -200,13 +204,20 @@ class OcRefreshVectorEvaluatorTest {
                     return feasibleResultWithAlternativesCap(NOW.plusHours(2));
                 });
 
-        SafeCandidate candidate = candidate(search(request("Alpha"),
+        OcRefreshVectorSearcher.OcVectorSearchOutcome outcome = search(request("Alpha"),
                 evidence("Alpha", BigDecimal.valueOf(100),
-                        OcValueEvidence.Level.OBSERVED_REWARD)), 1, 0);
+                        OcValueEvidence.Level.OBSERVED_REWARD));
+        SafeCandidate candidate = candidate(outcome, 1, 0);
 
         assertEquals(SafeCandidate.PauseTier.WITHIN_PROFIT, candidate.pauseTier());
-        assertFalse(candidate.zeroPauseBaselineComparable());
-        assertFalse(candidate.pauseCandidateStrictlyBetterThanBaseline());
+        assertTrue(outcome.alternativesCapHits() > 0, "场景必须实际命中替代候选上限");
+        assertTrue(candidate.zeroPauseBaselineComparable(),
+                "命中替代候选上限本身不再把完整基准比较一刀切降级");
+        assertFalse(candidate.pauseCandidateStrictlyBetterThanBaseline(),
+                "候选仍须满足不新增可避免过期和单位价值等收益准入门禁");
+        assertFalse(outcome.candidates().stream().anyMatch(item ->
+                item.vector().equals(new OcRefreshVector(1, 0))
+                        && item.pauseTier() == SafeCandidate.PauseTier.ZERO_PAUSE));
     }
 
     @Test
@@ -390,14 +401,193 @@ class OcRefreshVectorEvaluatorTest {
                 new OcValueEvidence(level, value, 10, NOW.plusHours(8), true, 8, 2, 1));
     }
 
+    @Test
+    @DisplayName("延迟红线前置进前沿搜索：h=3时超过红线的大向量被淘汰但自然左移找到(4,3)")
+    void shouldFindLeftShiftedFrontierWhenLargestVectorBreachesDelayRedLine() {
+        when(scheduler.simulate(any(), anyList(), any(), anyBoolean(), any()))
+                .thenAnswer(invocation -> {
+                    List<CandidateRoot> roots = invocation.getArgument(1);
+                    Duration allowedPause = invocation.getArgument(2);
+                    long normalCount = roots.stream().filter(root ->
+                            root.obligation().key().startsWith("tpl:")).count();
+                    long highCount = roots.stream().filter(root ->
+                            root.obligation().key().startsWith("chain:")).count();
+                    if (roots.isEmpty()) {
+                        return feasibleResult(NOW.plusHours(1));
+                    }
+                    if (highCount == 0) {
+                        return normalCount <= 6 ? feasibleResult(NOW.plusHours(2))
+                                : infeasibleResult();
+                    }
+                    if (allowedPause.isZero()
+                            || allowedPause.equals(Duration.ofHours(6))) {
+                        return infeasibleResult();
+                    }
+                    if (highCount <= 2) {
+                        return pausedResult(Duration.ofHours(12), Duration.ZERO, 1,
+                                NOW.plusHours(2));
+                    }
+                    if (highCount == 3 && normalCount <= 4) {
+                        return pausedResult(Duration.ofHours(12), Duration.ZERO, 1,
+                                NOW.plusHours(2));
+                    }
+                    if (highCount == 3) {
+                        return pausedResult(Duration.ofHours(12), Duration.ofHours(13), 1,
+                                NOW.plusHours(2));
+                    }
+                    return infeasibleResult();
+                });
+
+        OcRefreshVectorSearcher.OcVectorSearchOutcome outcome = search(mixedRequest(),
+                mixedEvidence(), 7);
+
+        assertTrue(hasCandidate(outcome, 4, 3),
+                "大向量(6,3)超出12小时延迟红线后，前沿必须自然左移并保留高阶拉满的(4,3)");
+        assertFalse(hasCandidate(outcome, 5, 3), "(5,3)已超出12小时延迟红线不得入安全候选");
+        assertFalse(hasCandidate(outcome, 6, 3), "(6,3)已超出12小时延迟红线不得入安全候选");
+    }
+
+    @Test
+    @DisplayName("A2基线：现状需6小时可恢复停转时保守回落0，均衡与收益放行不恶化现状延迟的正向量")
+    void shouldUseRecoveryBaselineForBalancedAndProfitButKeepConservativeZero() {
+        when(scheduler.simulate(any(), anyList(), any(), anyBoolean(), any()))
+                .thenAnswer(invocation -> {
+                    List<CandidateRoot> roots = invocation.getArgument(1);
+                    Duration allowedPause = invocation.getArgument(2);
+                    if (allowedPause.isZero()) {
+                        return infeasibleResult();
+                    }
+                    if (roots.isEmpty()) {
+                        return pausedResult(Duration.ofHours(6), Duration.ofHours(2), 10,
+                                NOW.plusHours(10));
+                    }
+                    if (roots.size() == 1) {
+                        return pausedResult(Duration.ofHours(6), Duration.ofHours(2), 2,
+                                NOW.plusHours(8));
+                    }
+                    if (roots.size() == 2) {
+                        return pausedResult(Duration.ofHours(6), Duration.ofHours(5), 2,
+                                NOW.plusHours(8));
+                    }
+                    return infeasibleResult();
+                });
+        OcRefreshVectorSearcher.OcVectorSearchOutcome outcome = search(request("Alpha"),
+                evidence("Alpha", BigDecimal.valueOf(100),
+                        OcValueEvidence.Level.OBSERVED_REWARD));
+
+        assertNull(outcome.zeroPauseBaseline(), "现状需要2小时可恢复停转时不存在零停转基线");
+        assertNotNull(outcome.recoveryBaseline(), "必须以(0,0)现状可恢复停转态作为A2对照基准");
+        assertEquals(new OcRefreshVector(0, 0), outcome.recoveryBaseline().vector());
+        assertTrue(outcome.recoveryBaselineComparable());
+        SafeCandidate improved = candidate(outcome, 1, 0);
+        SafeCandidate worsenedDelay = candidate(outcome, 2, 0);
+        assertTrue(improved.balancedPauseCandidateEligible());
+        assertTrue(improved.pauseCandidateStrictlyBetterThanBaseline());
+        assertFalse(worsenedDelay.balancedPauseCandidateEligible(),
+                "A2下既有义务延迟由2小时恶化到5小时不得通过均衡准入");
+        assertFalse(worsenedDelay.pauseCandidateStrictlyBetterThanBaseline(),
+                "A2下既有义务延迟恶化的正向量不得通过收益准入");
+
+        OcRefreshModeSelector selector = new OcRefreshModeSelector();
+        OcRefreshSafetyResult safety = new OcRefreshSafetyResult(
+                assessment(), outcome.candidates(), false, 1L, OcSearchTelemetry.empty(),
+                List.of(), outcome.zeroPauseBaseline(), outcome.baselineComparable(),
+                outcome.recoveryBaseline(), outcome.recoveryBaselineComparable());
+        assertEquals(new OcRefreshVector(0, 0), selector.select(safety, OcPlanMode.CONSERVATIVE));
+        assertEquals(new OcRefreshVector(1, 0), selector.select(safety, OcPlanMode.BALANCED));
+        assertEquals(new OcRefreshVector(1, 0), selector.select(safety, OcPlanMode.PROFIT));
+    }
+
+    @Test
+    @DisplayName("最坏金额聚合对组合顺序无依赖：有金额、null、有金额仍必须输出null")
+    void shouldKeepNullMonetaryValueForAmountNullAmountSequence() {
+        when(scheduler.simulate(any(), anyList(), any(), anyBoolean(), any()))
+                .thenAnswer(invocation -> feasibleResult(NOW.plusHours(2)));
+        Map<String, OcValueEvidence> evidenceByTemplate = Map.of(
+                OcPlanningSnapshot.ocKey(8, "Alpha"), evidenceEntry(BigDecimal.valueOf(100)),
+                OcPlanningSnapshot.ocKey(8, "Beta"),
+                new OcValueEvidence(OcValueEvidence.Level.PRIOR_ONLY, null, 10,
+                        NOW.plusHours(8), true, 8, 2, 1),
+                OcPlanningSnapshot.ocKey(8, "Gamma"), evidenceEntry(BigDecimal.valueOf(100)));
+        OcRefreshVectorSearcher searcher = new OcRefreshVectorSearcher(1, scheduler);
+
+        OcRefreshVectorSearcher.OcVectorSearchOutcome outcome = searcher.search(
+                threeTemplateRequest(), evidenceByTemplate,
+                System.nanoTime() + Duration.ofSeconds(5).toNanos(),
+                OcProofWindow.valid(NOW.plusDays(1)));
+
+        assertNull(candidate(outcome, 1, 0).timelineValue().monetaryValue(),
+                "任一代表组合缺失金额时，后续有金额组合不得恢复整体金额");
+    }
+
     private OcRefreshSafetyResult selectorResult(
             OcRefreshVectorSearcher.OcVectorSearchOutcome outcome) {
-        OcTimelineSafetyAssessment assessment = new OcTimelineSafetyAssessment(
-                OcConfigurationStatusEnum.VALID, OcProofStatusEnum.PROVEN_SAFE, Set.of(),
-                false, Set.of(), List.of(), null, null);
-        return new OcRefreshSafetyResult(assessment, outcome.candidates(), false, 1L,
+        return new OcRefreshSafetyResult(assessment(), outcome.candidates(), false, 1L,
                 OcSearchTelemetry.empty(), List.of(), outcome.zeroPauseBaseline(),
                 outcome.baselineComparable());
+    }
+
+    private OcTimelineSafetyAssessment assessment() {
+        return new OcTimelineSafetyAssessment(
+                OcConfigurationStatusEnum.VALID, OcProofStatusEnum.PROVEN_SAFE, Set.of(),
+                false, Set.of(), List.of(), null, null);
+    }
+
+    private OcRefreshVectorSearcher.OcVectorSearchOutcome search(
+            OcRefreshSafetyRequest request, Map<String, OcValueEvidence> evidence,
+            int maxSearch) {
+        OcRefreshVectorSearcher searcher = new OcRefreshVectorSearcher(maxSearch, scheduler);
+        return searcher.search(request, evidence,
+                System.nanoTime() + Duration.ofSeconds(5).toNanos(),
+                OcProofWindow.valid(NOW.plusDays(1)));
+    }
+
+    private OcRefreshSafetyRequest mixedRequest() {
+        OcPlanSlot slot = new OcPlanSlot("Worker#1", "Worker", 60, 1, null);
+        OcTeamDemand normal = new OcTeamDemand(0L, "Normal", 8, null,
+                NOW.plusDays(7), false, List.of(slot), Set.of(), Set.of());
+        OcTeamDemand root = new OcTeamDemand(0L, "Root", 8, null,
+                NOW.plusDays(7), true, List.of(slot), Set.of(), Set.of());
+        OcTeamDemand child = new OcTeamDemand(0L, "Child", 9, null,
+                null, true, List.of(slot), Set.of(), Set.of());
+        return new OcRefreshSafetyRequest(List.of(), Set.of(), List.of(), Map.of(),
+                List.of(normal), List.of(List.of(root, child)), NOW);
+    }
+
+    private Map<String, OcValueEvidence> mixedEvidence() {
+        return Map.of(
+                OcPlanningSnapshot.ocKey(8, "Normal"),
+                evidenceEntry(BigDecimal.valueOf(100)),
+                "chain:" + OcPlanningSnapshot.ocKey(8, "Root"),
+                evidenceEntry(BigDecimal.valueOf(500)));
+    }
+
+    private OcRefreshSafetyRequest threeTemplateRequest() {
+        OcPlanSlot slot = new OcPlanSlot("Worker#1", "Worker", 60, 1, null);
+        List<OcTeamDemand> templates = Stream.of("Alpha", "Beta", "Gamma")
+                .map(name -> new OcTeamDemand(0L, name, 8, null,
+                        NOW.plusDays(7), false, List.of(slot), Set.of(), Set.of()))
+                .toList();
+        return new OcRefreshSafetyRequest(List.of(), Set.of(), List.of(), Map.of(),
+                templates, List.of(), NOW);
+    }
+
+    private boolean hasCandidate(OcRefreshVectorSearcher.OcVectorSearchOutcome outcome,
+                                 int normal, int high) {
+        return outcome.candidates().stream()
+                .anyMatch(item -> item.vector().equals(new OcRefreshVector(normal, high)));
+    }
+
+    private SimulationResult pausedResult(Duration maxNewPause, Duration existingDelay,
+                                          int memberDays, LocalDateTime completionAt) {
+        List<OcTimelineEvent> events = List.of(new OcTimelineEvent(completionAt,
+                OcTimelineEvent.EventType.COMPLETION_RELEASE, "stub"));
+        return new SimulationResult(true, false, false, false,
+                new OcTimelineEventScheduler.LiquidityProof(List.of(), List.of(), true),
+                List.of(), events, maxNewPause, false, false,
+                new OcTimelineValueSummary(null, memberDays, maxNewPause, existingDelay,
+                        false, completionAt, 8, 2, 1,
+                        OcValueEvidence.Level.OBSERVED_REWARD));
     }
 
     private SafeCandidate candidate(OcRefreshVectorSearcher.OcVectorSearchOutcome outcome,

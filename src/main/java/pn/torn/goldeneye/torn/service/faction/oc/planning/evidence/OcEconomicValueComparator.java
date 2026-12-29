@@ -6,6 +6,7 @@ import pn.torn.goldeneye.torn.model.faction.crime.planning.OcValueEvidence;
 
 import java.math.BigDecimal;
 import java.math.MathContext;
+import java.time.Duration;
 import java.time.LocalDateTime;
 import java.util.List;
 
@@ -15,7 +16,7 @@ import java.util.List;
  * 实际增量人天 → 保证释放 → 稳定tie-break。
  *
  * @author Bai
- * @version 1.3.0
+ * @version 1.10.0
  * @since 2026.08.15
  */
 public class OcEconomicValueComparator {
@@ -109,14 +110,35 @@ public class OcEconomicValueComparator {
     public boolean isStrictlyBetterThanZeroPauseBaseline(SafeCandidate candidate,
                                                          SafeCandidate baseline) {
         if (candidate == null || baseline == null
-                || baseline.pauseTier() != SafeCandidate.PauseTier.ZERO_PAUSE
+                || baseline.pauseTier() != SafeCandidate.PauseTier.ZERO_PAUSE) {
+            return false;
+        }
+        return isStrictlyBetterWithDelayAllowance(candidate, baseline, Duration.ZERO);
+    }
+
+    /**
+     * 在给定既有义务额外延迟上限内判断候选是否严格优于对照基准。
+     *
+     * <p>A1零停转基准按档位允许基线延迟加6小时或12小时；A2现状可恢复停转基准要求不恶化现状延迟，
+     * 由调用方传入零额外延迟。共同最低门禁中的既有义务延迟约束按该上限比较，其余证据、过期压力、
+     * 锚点与保证释放门禁保持不变。</p>
+     *
+     * @param candidate         待比较候选
+     * @param baseline          对照基准候选
+     * @param allowedExtraDelay 允许相对基准额外增加的既有义务延迟
+     * @return 候选严格优于基准时返回true
+     */
+    public boolean isStrictlyBetterWithDelayAllowance(SafeCandidate candidate,
+                                                      SafeCandidate baseline,
+                                                      Duration allowedExtraDelay) {
+        if (candidate == null || baseline == null
                 || candidate.timelineValue() == null || baseline.timelineValue() == null) {
             return false;
         }
         OcTimelineValueSummary candidateValue = candidate.timelineValue();
         OcTimelineValueSummary baselineValue = baseline.timelineValue();
         if (!hasSufficientEvidence(candidate, baseline)
-                || !passesCommonMinimumGates(candidate, baseline)) {
+                || !passesCommonMinimumGates(candidate, baseline, allowedExtraDelay)) {
             return false;
         }
         if (candidateValue.monetaryValue() != null && baselineValue.monetaryValue() != null) {
@@ -214,14 +236,32 @@ public class OcEconomicValueComparator {
      * @return 通过共同最低门禁且价值严格提高或完整释放严格提前时返回true
      */
     public boolean isEligibleForBalancedPause(SafeCandidate candidate, SafeCandidate baseline) {
+        if (baseline == null || baseline.pauseTier() != SafeCandidate.PauseTier.ZERO_PAUSE) {
+            return false;
+        }
+        return isEligibleForBalancedPause(candidate, baseline, Duration.ZERO);
+    }
+
+    /**
+     * 在给定既有义务额外延迟上限内判断候选是否通过均衡准入。
+     *
+     * <p>A1均衡档允许相对零停转基准增加不超过6小时的既有义务延迟；A2以现状可恢复停转态为基准时
+     * 传入零额外延迟，要求不恶化现状延迟。共同最低门禁中的其他条件保持不变。</p>
+     *
+     * @param candidate         待比较候选
+     * @param baseline          对照基准候选
+     * @param allowedExtraDelay 允许相对基准额外增加的既有义务延迟
+     * @return 通过共同最低门禁且价值严格提高或保证释放严格提前时返回true
+     */
+    public boolean isEligibleForBalancedPause(SafeCandidate candidate, SafeCandidate baseline,
+                                              Duration allowedExtraDelay) {
         if (candidate == null || baseline == null
                 || candidate.pauseTier() != SafeCandidate.PauseTier.WITHIN_BALANCED
-                || baseline.pauseTier() != SafeCandidate.PauseTier.ZERO_PAUSE
                 || candidate.timelineValue() == null || baseline.timelineValue() == null) {
             return false;
         }
         if (!hasSufficientEvidence(candidate, baseline)
-                || !passesCommonMinimumGates(candidate, baseline)) {
+                || !passesCommonMinimumGates(candidate, baseline, allowedExtraDelay)) {
             return false;
         }
         OcTimelineValueSummary candidateValue = candidate.timelineValue();
@@ -264,18 +304,21 @@ public class OcEconomicValueComparator {
      * 基准无可避免过期时候选不得新增、候选锚点不减少、双方保证释放齐备且候选不延后。
      * 该校验只表达共同最低前提，不是任何模式的价值结论。
      *
-     * @param candidate 停转候选
-     * @param baseline  全局零停转基准候选
+     * @param candidate         停转候选
+     * @param baseline          对照基准候选
+     * @param allowedExtraDelay 允许相对基准额外增加的既有义务延迟
      * @return 全部共同最低门禁满足时返回true
      */
     private boolean passesCommonMinimumGates(SafeCandidate candidate,
-                                             SafeCandidate baseline) {
+                                             SafeCandidate baseline,
+                                             Duration allowedExtraDelay) {
         OcTimelineValueSummary candidateValue = candidate.timelineValue();
         OcTimelineValueSummary baselineValue = baseline.timelineValue();
+        Duration extraDelay = allowedExtraDelay == null ? Duration.ZERO : allowedExtraDelay;
         if (candidateValue.hasUnprovableExistingObligationDelay()
                 || baselineValue.hasUnprovableExistingObligationDelay()
                 || candidateValue.existingObligationDelay().compareTo(
-                baselineValue.existingObligationDelay()) > 0) {
+                baselineValue.existingObligationDelay().plus(extraDelay)) > 0) {
             return false;
         }
         if (!baselineValue.avoidableExpiryPressure() && candidateValue.avoidableExpiryPressure()) {

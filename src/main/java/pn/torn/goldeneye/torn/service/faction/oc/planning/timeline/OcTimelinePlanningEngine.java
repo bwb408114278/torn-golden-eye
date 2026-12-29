@@ -14,7 +14,7 @@ import java.util.*;
  * 结果组合的验证与评分由搜索实现内部完成。纯内存，无DB/HTTP/Redis访问。
  *
  * @author Bai
- * @version 1.3.0
+ * @version 1.10.0
  * @since 2026.08.15
  */
 public class OcTimelinePlanningEngine {
@@ -107,7 +107,8 @@ public class OcTimelinePlanningEngine {
                 outcome.alternativesCapHits());
         return new OcRefreshSafetyResult(assessment, outcome.candidates(), lowerBound,
                 elapsedMillis, telemetry, inputs.warnings(), outcome.zeroPauseBaseline(),
-                outcome.baselineComparable());
+                outcome.baselineComparable(), outcome.recoveryBaseline(),
+                outcome.recoveryBaselineComparable());
     }
 
     /**

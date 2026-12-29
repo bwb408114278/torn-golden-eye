@@ -33,7 +33,7 @@ import static org.junit.jupiter.api.Assertions.*;
  * 验证现实空链后继的外部创建时间事实链；本地审计 createTime 与外部事实不同不得影响规划基准。</p>
  *
  * @author Bai
- * @version 1.3.6
+ * @version 1.10.0
  * @since 2026.08.17
  */
 @DisplayName("OC现实空链后继外部创建时间收益门禁链夹具")
@@ -58,14 +58,14 @@ class OcExistingTimelineReconstructionGateTest {
 
         OcRefreshVectorSearcher.OcVectorSearchOutcome outcome = search(request);
 
-        SafeCandidate profit = candidate(outcome, 3, 0);
+        SafeCandidate profit = candidate(outcome, 1, 0);
         assertEquals(SafeCandidate.PauseTier.WITHIN_PROFIT, profit.pauseTier());
         assertEquals(Duration.ZERO, profit.timelineValue().existingObligationDelay());
         assertTrue(profit.pauseCandidateStrictlyBetterThanBaseline(),
                 "外部创建时间为基准的零延迟且价值更优时收益级候选必须严格优于零停转基准");
 
         OcRefreshSafetyResult safety = safety(outcome);
-        assertEquals(new OcRefreshVector(3, 0), selector.select(safety, OcPlanMode.PROFIT));
+        assertEquals(new OcRefreshVector(1, 0), selector.select(safety, OcPlanMode.PROFIT));
     }
 
     @Test
@@ -77,14 +77,14 @@ class OcExistingTimelineReconstructionGateTest {
 
         OcRefreshVectorSearcher.OcVectorSearchOutcome outcome = search(request);
 
-        SafeCandidate profit = candidate(outcome, 3, 0);
+        SafeCandidate profit = candidate(outcome, 1, 0);
         assertEquals(SafeCandidate.PauseTier.WITHIN_PROFIT, profit.pauseTier());
         assertTrue(profit.timelineValue().hasUnprovableExistingObligationDelay());
         assertFalse(profit.pauseCandidateStrictlyBetterThanBaseline(),
                 "外部创建时间缺失时收益级候选不得标记为严格更优");
 
         OcRefreshSafetyResult safety = safety(outcome);
-        assertNotEquals(new OcRefreshVector(3, 0),
+        assertNotEquals(new OcRefreshVector(1, 0),
                 selector.select(safety, OcPlanMode.PROFIT),
                 "外部创建时间缺失时收益级停转候选不得被选中");
     }
@@ -124,14 +124,14 @@ class OcExistingTimelineReconstructionGateTest {
         OcRefreshSafetyRequest request = requestWithSuccessor(NOW, delayedThirdMember());
         OcRefreshVectorSearcher.OcVectorSearchOutcome outcome = search(request);
 
-        SafeCandidate balanced = candidate(outcome, 3, 0);
+        SafeCandidate balanced = candidate(outcome, 1, 0);
         assertEquals(SafeCandidate.PauseTier.WITHIN_BALANCED, balanced.pauseTier());
         assertTrue(balanced.balancedPauseCandidateEligible(),
                 "相对零停转基准价值严格提高时阶段二必须写入均衡准入");
 
         OcRefreshSafetyResult safety = safety(outcome);
-        assertEquals(new OcRefreshVector(2, 0), safety.zeroPauseBaseline().vector());
-        assertEquals(new OcRefreshVector(3, 0), selector.select(safety, OcPlanMode.BALANCED));
+        assertEquals(new OcRefreshVector(0, 0), safety.zeroPauseBaseline().vector());
+        assertEquals(new OcRefreshVector(1, 0), selector.select(safety, OcPlanMode.BALANCED));
     }
 
     @Test
@@ -141,16 +141,15 @@ class OcExistingTimelineReconstructionGateTest {
         OcRefreshVectorSearcher.OcVectorSearchOutcome outcome = searchWithInsufficientEvidence(
                 request);
 
-        SafeCandidate balanced = candidate(outcome, 3, 0);
+        SafeCandidate balanced = candidate(outcome, 1, 0);
         assertEquals(SafeCandidate.PauseTier.WITHIN_BALANCED, balanced.pauseTier());
         assertFalse(balanced.balancedPauseCandidateEligible(),
-                "零停转基准比较不完整时WITHIN_BALANCED必须fail-closed");
+                "候选价值证据不足时WITHIN_BALANCED必须fail-closed");
 
         OcRefreshSafetyResult safety = safety(outcome);
-        assertFalse(safety.baselineComparable());
-        assertNotEquals(new OcRefreshVector(3, 0),
+        assertNotEquals(new OcRefreshVector(1, 0),
                 selector.select(safety, OcPlanMode.BALANCED),
-                "均衡级停转候选不得以更大刷新数提高均衡建议");
+                "证据不足的均衡级停转候选不得提高均衡建议");
     }
 
     /**
@@ -306,7 +305,8 @@ class OcExistingTimelineReconstructionGateTest {
                 false, Set.of(), List.of(), null, null);
         return new OcRefreshSafetyResult(assessment, outcome.candidates(), false, 1L,
                 OcSearchTelemetry.empty(), List.of(), outcome.zeroPauseBaseline(),
-                outcome.baselineComparable());
+                outcome.baselineComparable(), outcome.recoveryBaseline(),
+                outcome.recoveryBaselineComparable());
     }
 
     private OcRefreshSafetyResult safetyWith(List<SafeCandidate> candidates) {

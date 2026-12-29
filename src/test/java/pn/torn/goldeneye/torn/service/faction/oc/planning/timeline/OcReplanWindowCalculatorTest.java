@@ -8,14 +8,13 @@ import pn.torn.goldeneye.torn.model.faction.crime.planning.OcReplanWindow;
 import java.time.LocalDateTime;
 import java.util.List;
 
-import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.junit.jupiter.api.Assertions.*;
 
 /**
  * 重新评估窗口计算器测试。
  *
  * @author Bai
- * @version 1.4.1
+ * @version 1.10.0
  * @since 2026.08.15
  */
 @DisplayName("重新评估窗口计算")
@@ -47,7 +46,7 @@ class OcReplanWindowCalculatorTest {
     }
 
     @Test
-    @DisplayName("最早事件晚于最晚边界时应收敛到最晚边界")
+    @DisplayName("最早事件晚于未来最晚边界时只截断到最晚边界且不误加立即重评估原因码")
     void shouldClampNextReplanToLatestBoundary() {
         OcReplanWindow window = calculator.calculate(NOW,
                 List.of(NOW.plusHours(9)),
@@ -55,6 +54,22 @@ class OcReplanWindowCalculatorTest {
 
         assertEquals(NOW.plusHours(5).minusMinutes(30), window.nextReplanAt());
         assertEquals(NOW.plusHours(5).minusMinutes(30), window.latestReplanAt());
+        assertFalse(window.reasonCodes().contains(OcPlanReasonCodeEnum.REPLAN_REQUIRED_NOW),
+                "最晚边界仍在未来时只做时间截断，不得误加立即重评估原因码: " + window);
+    }
+
+    @Test
+    @DisplayName("未来边界截断后窗口仍为未来范围，不触发立即重评估")
+    void shouldKeepFutureWindowAfterClampToFutureLatestBoundary() {
+        LocalDateTime latest = NOW.plusHours(3);
+
+        OcReplanWindow window = calculator.calculate(NOW,
+                List.of(NOW.plusHours(10)),
+                List.of(latest.plusMinutes(30)));
+
+        assertEquals(latest, window.nextReplanAt());
+        assertEquals(latest, window.latestReplanAt());
+        assertTrue(window.reasonCodes().isEmpty(), window.reasonCodes().toString());
     }
 
     @Test

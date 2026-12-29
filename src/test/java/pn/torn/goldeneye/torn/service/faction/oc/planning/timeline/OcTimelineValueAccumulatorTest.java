@@ -28,7 +28,7 @@ import static org.junit.jupiter.api.Assertions.*;
  * 走真实累积器产出延迟，再经组合评估与模式选点器验证收益 fail-closed 行为。
  *
  * @author Bai
- * @version 1.3.0
+ * @version 1.10.0
  * @since 2026.08.15
  */
 @DisplayName("时间线价值累积器既有义务延迟")
@@ -415,15 +415,14 @@ class OcTimelineValueAccumulatorTest {
     }
 
     @Test
-    @DisplayName("真实累积器基准不可证明进入组合评估后收益级正向量必须fail-closed")
+    @DisplayName("真实累积器延迟不可证明的红线无法满足时正向量不得进入安全候选且收益模式回落零向量")
     void shouldFailClosedThroughEvaluatorWhenRealAccumulatorUnprovable() {
         OcRefreshVectorSearcher.OcVectorSearchOutcome outcome =
                 searchThroughEvaluator(false, true);
 
-        SafeCandidate profit = candidateFrom(outcome, 1, 0);
-        assertEquals(SafeCandidate.PauseTier.WITHIN_PROFIT, profit.pauseTier());
-        assertFalse(profit.pauseCandidateStrictlyBetterThanBaseline(),
-                "基准不可证明时组合评估不得标记严格更优");
+        assertTrue(outcome.candidates().stream()
+                        .noneMatch(candidate -> candidate.vector().totalCount() > 0),
+                "组合延迟不可证明时无法证明处于每档延迟红线内，正向量不得标记安全");
         assertEquals(new OcRefreshVector(0, 0),
                 selector.select(safety(outcome), OcPlanMode.PROFIT));
     }

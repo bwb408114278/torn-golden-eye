@@ -17,7 +17,7 @@ import java.util.Optional;
  * 停转政策与首人期限校验由时间线事件推进器执行，首人不再被要求立即加入。</p>
  *
  * @author Bai
- * @version 1.3.0
+ * @version 1.10.0
  * @since 2026.07.17
  */
 public class OcRosterMatcher {
@@ -160,12 +160,30 @@ public class OcRosterMatcher {
      */
     private List<OcMemberCandidate> usableMembers(OcTeamDemand demand,
                                                   List<OcMemberCandidate> candidates) {
+        List<OcPlanSlot> vacantSlots = demand.getVacantSlots();
         return candidates.stream()
                 .filter(candidate -> !candidate.fixed())
                 .filter(candidate -> !demand.fixedMemberIds().contains(candidate.userId()))
+                .filter(candidate -> canHandleAnySlot(demand, candidate, vacantSlots))
                 .sorted(Comparator.comparing(OcMemberCandidate::availableAt)
                         .thenComparingLong(OcMemberCandidate::userId))
                 .toList();
+    }
+
+    /**
+     * 能力预过滤：成员至少达到一个空缺岗位的成功率门槛才进入流匹配网络，
+     * 不具备任何空缺岗位资格的成员不可能被分配，提前剔除以缩小图规模。
+     *
+     * @param demand      队伍需求
+     * @param member      候选成员
+     * @param vacantSlots 空缺岗位列表
+     * @return 至少满足一个空缺岗位门槛时返回true
+     */
+    private boolean canHandleAnySlot(OcTeamDemand demand, OcMemberCandidate member,
+                                     List<OcPlanSlot> vacantSlots) {
+        return vacantSlots.stream().anyMatch(slot ->
+                member.getPassRate(demand.rank(), demand.ocName(), slot.position())
+                        >= slot.requiredPassRate());
     }
 
     /**

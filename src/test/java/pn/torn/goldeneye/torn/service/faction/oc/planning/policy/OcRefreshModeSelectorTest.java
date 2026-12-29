@@ -18,7 +18,7 @@ import static org.junit.jupiter.api.Assertions.*;
  * OC刷新模式选点器测试。
  *
  * @author Bai
- * @version 1.3.0
+ * @version 1.10.0
  * @since 2026.08.15
  */
 @DisplayName("OC刷新模式选点")
@@ -304,6 +304,39 @@ class OcRefreshModeSelectorTest {
         assertEquals(new OcRefreshVector(2, 0),
                 selector.select(safety, OcPlanMode.BALANCED),
                 "零停转正向量不适用均衡准入门禁，必须按既有均衡排序保留");
+    }
+
+    @Test
+    @DisplayName("A2现状可恢复停转基线：保守回落零向量，均衡与收益放行通过准入的正向量")
+    void shouldApplyRecoveryBaselineForBalancedAndProfitOnly() {
+        SafeCandidate recoveryBaseline = candidate(new OcRefreshVector(0, 0),
+                SafeCandidate.PauseTier.WITHIN_BALANCED, BigDecimal.valueOf(100));
+        SafeCandidate improved = new SafeCandidate(new OcRefreshVector(1, 0),
+                SafeCandidate.PauseTier.WITHIN_BALANCED,
+                new OcTimelineValueSummary(BigDecimal.valueOf(300), 10,
+                        Duration.ofHours(6), Duration.ofHours(2), false,
+                        NOW.plusHours(8), 8, 2, 1,
+                        OcValueEvidence.Level.OBSERVED_REWARD),
+                1, OcValueEvidence.Level.OBSERVED_REWARD, true, true, true);
+        SafeCandidate worsened = new SafeCandidate(new OcRefreshVector(2, 0),
+                SafeCandidate.PauseTier.WITHIN_BALANCED,
+                new OcTimelineValueSummary(BigDecimal.valueOf(500), 10,
+                        Duration.ofHours(6), Duration.ofHours(5), false,
+                        NOW.plusHours(8), 8, 2, 1,
+                        OcValueEvidence.Level.OBSERVED_REWARD),
+                1, OcValueEvidence.Level.OBSERVED_REWARD, true, false, false);
+        OcTimelineSafetyAssessment assessment = new OcTimelineSafetyAssessment(
+                OcConfigurationStatusEnum.VALID, OcProofStatusEnum.PROVEN_SAFE, Set.of(),
+                false, Set.of(), List.of(), null, null);
+        OcRefreshSafetyResult safety = new OcRefreshSafetyResult(assessment,
+                List.of(recoveryBaseline, improved, worsened), false, 1L,
+                OcSearchTelemetry.empty(), List.of(), null, false, recoveryBaseline, true);
+
+        assertEquals(new OcRefreshVector(0, 0),
+                selector.select(safety, OcPlanMode.CONSERVATIVE),
+                "A2下保守仍严守零停转，现状需要停转时必须回落(0,0)");
+        assertEquals(new OcRefreshVector(1, 0), selector.select(safety, OcPlanMode.BALANCED));
+        assertEquals(new OcRefreshVector(1, 0), selector.select(safety, OcPlanMode.PROFIT));
     }
 
     private OcRefreshSafetyResult result(List<SafeCandidate> candidates,

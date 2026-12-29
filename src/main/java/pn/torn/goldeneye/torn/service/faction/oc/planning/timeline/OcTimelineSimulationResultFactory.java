@@ -16,7 +16,7 @@ import java.util.List;
  * 搜索进度累积，由时间线事件推进器显式构造。纯内存对象，不访问数据库、HTTP或Redis。
  *
  * @author Bai
- * @version 1.3.0
+ * @version 1.10.0
  * @since 2026.08.15
  */
 @Slf4j
@@ -45,8 +45,10 @@ final class OcTimelineSimulationResultFactory {
         boolean plannedEmptyExpired;
         boolean liquidityPathBroken;
         boolean matchAlternativesCapped;
-        boolean stateCapTruncated;
+        boolean beamTrimmed;
         OcTimelineState representativeState;
+        final OcTimelineScheduleCandidateFactory.SimulationScheduleCache scheduleCache =
+                new OcTimelineScheduleCandidateFactory.SimulationScheduleCache();
 
         private SearchProgress(OcRefreshSafetyRequest request) {
             this.request = request;
@@ -110,10 +112,10 @@ final class OcTimelineSimulationResultFactory {
      */
     private void logBudgetShadow(SearchProgress progress, boolean budgetExhausted) {
         if (budgetExhausted || progress.matchAlternativesCapped
-                || progress.stateCapTruncated) {
+                || progress.beamTrimmed) {
             log.debug("OC新队Shadow: searchBudget taskExpansionBudgetExhausted={}, "
-                            + "stateCapTruncated={}, matchAlternativesCapped={}",
-                    budgetExhausted, progress.stateCapTruncated,
+                            + "beamTrimmed={}, matchAlternativesCapped={}",
+                    budgetExhausted, progress.beamTrimmed,
                     progress.matchAlternativesCapped);
         }
     }
