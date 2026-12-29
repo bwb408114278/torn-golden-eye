@@ -31,7 +31,6 @@ import pn.torn.goldeneye.torn.manager.setting.SysSettingManager;
 import pn.torn.goldeneye.torn.manager.user.TornQqUserManager;
 import pn.torn.goldeneye.torn.manager.vip.notice.*;
 import pn.torn.goldeneye.torn.model.user.TornUserDTO;
-import pn.torn.goldeneye.torn.model.user.profile.TornUserProfileVO;
 import pn.torn.goldeneye.torn.model.user.TornUserStatusVO;
 import pn.torn.goldeneye.torn.model.user.TornUserVO;
 import pn.torn.goldeneye.torn.model.user.bar.TornUserBarDTO;
@@ -41,6 +40,7 @@ import pn.torn.goldeneye.torn.model.user.bar.TornUserBarVO;
 import pn.torn.goldeneye.torn.model.user.cooldown.TornUserCooldownDTO;
 import pn.torn.goldeneye.torn.model.user.cooldown.TornUserCooldownDataVO;
 import pn.torn.goldeneye.torn.model.user.cooldown.TornUserCooldownVO;
+import pn.torn.goldeneye.torn.model.user.profile.TornUserProfileVO;
 import pn.torn.goldeneye.torn.model.user.travel.TornUserTravelDTO;
 import pn.torn.goldeneye.torn.model.user.travel.TornUserTravelDataVO;
 import pn.torn.goldeneye.torn.model.user.travel.TornUserTravelVO;
@@ -50,6 +50,7 @@ import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.util.Collections;
 import java.util.List;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.stream.Stream;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -62,7 +63,7 @@ import static org.mockito.Mockito.*;
  * VIP提醒集成测试
  *
  * @author Bai
- * @version 1.1.3
+ * @version 1.10.0
  * @since 2026.02.12
  */
 @ExtendWith(MockitoExtension.class)
@@ -763,6 +764,132 @@ class VipNoticeManagerTest {
 
             return new VipNoticeManager(virtualThreadExecutor, bot, List.of(failingChecker), qqUserManager,
                     settingManager, subscribeDao, noticeConfigDao, noticeStateDao, projectProperty);
+        }
+
+        @ParameterizedTest
+        @CsvSource({"0, 0", "4, 0", "5, 59"})
+        @DisplayName("00:00-05:59 完全静默，不查订阅也不发送消息")
+        @SuppressWarnings("unchecked")
+        void shouldBeFullySilent_whenInQuietHours(int hour, int minute) {
+            when(projectProperty.getEnv()).thenReturn(BotConstants.ENV_PROD);
+            when(settingManager.getSettingValue(SettingConstants.KEY_VIP_NOTICE)).thenReturn("true");
+            VipNoticeManager manager = buildManager(LocalDateTime.of(2026, 12, 29, hour, minute, 10), List.of(), null);
+
+            manager.notice();
+
+            verifyNoInteractions(subscribeDao, qqUserManager, bot);
+        }
+
+        @ParameterizedTest
+        @CsvSource({"6, 0", "7, 55"})
+        @DisplayName("06:00-07:55 正常执行提醒查询")
+        @SuppressWarnings("unchecked")
+        void shouldExecuteNormally_whenOutsideQuietHours(int hour, int minute) {
+            when(projectProperty.getEnv()).thenReturn(BotConstants.ENV_PROD);
+            when(settingManager.getSettingValue(SettingConstants.KEY_VIP_NOTICE)).thenReturn("true");
+            var queryWrapper = mock(com.baomidou.mybatisplus.extension.conditions.query.LambdaQueryChainWrapper.class);
+            when(subscribeDao.lambdaQuery()).thenReturn(queryWrapper);
+            when(queryWrapper.ge(any(), any())).thenReturn(queryWrapper);
+            when(queryWrapper.list()).thenReturn(Collections.emptyList());
+            VipNoticeManager manager = buildManager(LocalDateTime.of(2026, 12, 29, hour, minute, 10), List.of(), null);
+
+            manager.notice();
+
+            verify(subscribeDao, times(1)).lambdaQuery();
+            verifyNoInteractions(qqUserManager, bot);
+        }
+
+        @Test
+        @DisplayName("08:00:10 跳过提醒，保留Api Key更新窗口保护")
+        void shouldSkip_whenEightOClock() {
+            when(projectProperty.getEnv()).thenReturn(BotConstants.ENV_PROD);
+            when(settingManager.getSettingValue(SettingConstants.KEY_VIP_NOTICE)).thenReturn("true");
+            VipNoticeManager manager = buildManager(LocalDateTime.of(2026, 12, 29, 8, 0, 10), List.of(), null);
+
+            manager.notice();
+
+            verifyNoInteractions(subscribeDao, qqUserManager, bot);
+        }
+
+        @Test
+        @DisplayName("单轮多条提醒只查一次群成员且多条消息之间触发发送间隔")
+        @SuppressWarnings("unchecked")
+        void shouldQueryGroupMembersOnce_andWaitBetweenMultipleMessages() {
+            when(projectProperty.getEnv()).thenReturn(BotConstants.ENV_PROD);
+            when(settingManager.getSettingValue(SettingConstants.KEY_VIP_NOTICE)).thenReturn("true");
+            when(projectProperty.getVipNoticeGroupId()).thenReturn(999L);
+
+            VipSubscribeDO vip = new VipSubscribeDO();
+            vip.setUserId(100L);
+            vip.setQqId(2001L);
+            vip.setEndDate(LocalDate.of(2099, 12, 31));
+            var subscribeQueryWrapper = mock(
+                    com.baomidou.mybatisplus.extension.conditions.query.LambdaQueryChainWrapper.class);
+            when(subscribeDao.lambdaQuery()).thenReturn(subscribeQueryWrapper);
+            when(subscribeQueryWrapper.ge(any(), any())).thenReturn(subscribeQueryWrapper);
+            when(subscribeQueryWrapper.list()).thenReturn(List.of(vip));
+
+            VipNoticeConfigDO config = new VipNoticeConfigDO(100L, 2001L);
+            config.setEnableTypes(VipNoticeTypeEnum.DRUG.getBit());
+            var configQueryWrapper = mock(
+                    com.baomidou.mybatisplus.extension.conditions.query.LambdaQueryChainWrapper.class);
+            when(noticeConfigDao.lambdaQuery()).thenReturn(configQueryWrapper);
+            when(configQueryWrapper.in(any(), anyList())).thenReturn(configQueryWrapper);
+            when(configQueryWrapper.list()).thenReturn(List.of(config));
+
+            var stateQueryWrapper = mock(
+                    com.baomidou.mybatisplus.extension.conditions.query.LambdaQueryChainWrapper.class);
+            when(noticeStateDao.lambdaQuery()).thenReturn(stateQueryWrapper);
+            when(stateQueryWrapper.in(any(), anyList())).thenReturn(stateQueryWrapper);
+            when(stateQueryWrapper.list()).thenReturn(Collections.emptyList());
+
+            VipNoticeChecker checker = mock(VipNoticeChecker.class);
+            when(checker.getType()).thenReturn(List.of(VipNoticeTypeEnum.DRUG));
+            when(checker.checkAndUpdate(any(), anyList(), any())).thenReturn(List.of("msg-1", "msg-2"));
+
+            doAnswer(invocation -> {
+                Runnable task = invocation.getArgument(0);
+                task.run();
+                return null;
+            }).when(virtualThreadExecutor).execute(any(Runnable.class));
+            when(qqUserManager.getGroupQqIdList(999L)).thenReturn(List.of(2001L));
+
+            AtomicInteger waitCount = new AtomicInteger();
+            VipNoticeManager manager = buildManager(LocalDateTime.of(2026, 12, 29, 12, 0, 10),
+                    List.of(checker), waitCount);
+
+            manager.notice();
+
+            verify(qqUserManager, times(1)).getGroupQqIdList(999L);
+            verify(bot, times(2)).sendRequest(any(), eq(String.class));
+            assertThat(waitCount.get()).isEqualTo(1);
+        }
+
+        /**
+         * 构造使用固定时间源的VipNoticeManager测试实例。
+         *
+         * @param fixedNow    固定当前时间
+         * @param checkerList 提醒检查器列表
+         * @param waitCounter 发送间隔等待计数器，null表示不计数
+         * @return 可控制时间与等待行为的VipNoticeManager
+         */
+        private VipNoticeManager buildManager(LocalDateTime fixedNow, List<VipNoticeChecker> checkerList,
+                                              AtomicInteger waitCounter) {
+            return new VipNoticeManager(virtualThreadExecutor, bot, checkerList, qqUserManager, settingManager,
+                    subscribeDao, noticeConfigDao, noticeStateDao, projectProperty) {
+                @Override
+                protected LocalDateTime currentDateTime() {
+                    return fixedNow;
+                }
+
+                @Override
+                boolean waitBeforeNextNotice() {
+                    if (waitCounter != null) {
+                        waitCounter.incrementAndGet();
+                    }
+                    return true;
+                }
+            };
         }
     }
 

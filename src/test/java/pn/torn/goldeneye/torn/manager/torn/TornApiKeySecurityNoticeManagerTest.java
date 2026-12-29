@@ -19,6 +19,7 @@ import pn.torn.goldeneye.torn.manager.setting.SysSettingManager;
 import pn.torn.goldeneye.torn.manager.setting.TornSettingFactionManager;
 import pn.torn.goldeneye.torn.manager.user.TornQqUserManager;
 
+import java.time.Instant;
 import java.util.List;
 import java.util.Map;
 
@@ -31,7 +32,7 @@ import static org.mockito.Mockito.*;
  * Torn Api Key安全提醒公共逻辑层测试
  *
  * @author Bai
- * @version 1.3.7
+ * @version 1.10.0
  * @since 2026.08.20
  */
 @ExtendWith(MockitoExtension.class)
@@ -108,6 +109,49 @@ class TornApiKeySecurityNoticeManagerTest {
         verify(qqUserManager, never()).getGroupQqIdList(anyLong());
     }
 
+    @Test
+    @DisplayName("同一个Api Key 1小时内仅提醒一次，冷却过期后允许再次提醒")
+    void noticeApiKeySecurity_sameKeyWithinOneHour_shouldNotifyOnceAndAgainAfterExpire() {
+        when(factionManager.getIdMap()).thenReturn(Map.of(FACTION_ID, faction(GROUP_ID)));
+        when(qqUserManager.getGroupQqIdList(GROUP_ID)).thenReturn(List.of(USER_QQ, BOT_QQ));
+        when(sysSettingManager.getBotId()).thenReturn(List.of(BOT_QQ));
+        when(bot.sendRequest(any(), eq(String.class))).thenReturn(ResponseEntity.ok("ok"));
+        TestableSecurityNoticeManager manager = new TestableSecurityNoticeManager(
+                bot, factionManager, qqUserManager, sysSettingManager);
+
+        manager.noticeApiKeySecurity(apiKey(), "/api/v2/user");
+        manager.setNow(Instant.parse("2026-12-29T00:59:00Z"));
+        manager.noticeApiKeySecurity(apiKey(), "/api/v2/user");
+        verify(bot, times(1)).sendRequest(any(), eq(String.class));
+
+        manager.setNow(Instant.parse("2026-12-29T01:00:01Z"));
+        manager.noticeApiKeySecurity(apiKey(), "/api/v2/user");
+        verify(bot, times(2)).sendRequest(any(), eq(String.class));
+    }
+
+    @Test
+    @DisplayName("Api Key主键为空时退化为按QQ号进行1小时冷却去重")
+    void noticeApiKeySecurity_nullId_shouldUseQqIdAsCooldownKey() {
+        when(factionManager.getIdMap()).thenReturn(Map.of(FACTION_ID, faction(GROUP_ID)));
+        when(qqUserManager.getGroupQqIdList(GROUP_ID)).thenReturn(List.of(USER_QQ, BOT_QQ));
+        when(sysSettingManager.getBotId()).thenReturn(List.of(BOT_QQ));
+        when(bot.sendRequest(any(), eq(String.class))).thenReturn(ResponseEntity.ok("ok"));
+        TestableSecurityNoticeManager manager = new TestableSecurityNoticeManager(
+                bot, factionManager, qqUserManager, sysSettingManager);
+        TornApiKeyDO keyWithoutId = apiKey();
+        keyWithoutId.setId(null);
+
+        manager.noticeApiKeySecurity(keyWithoutId, "/api/v2/user");
+        manager.noticeApiKeySecurity(keyWithoutId, "/api/v2/user");
+
+        verify(bot, times(1)).sendRequest(any(), eq(String.class));
+    }
+
+    /**
+     * 构造测试用Api Key。
+     *
+     * @return 测试Api Key
+     */
     private TornApiKeyDO apiKey() {
         TornApiKeyDO apiKey = new TornApiKeyDO();
         apiKey.setId(1L);
@@ -122,5 +166,39 @@ class TornApiKeySecurityNoticeManagerTest {
         faction.setId(FACTION_ID);
         faction.setGroupId(groupId);
         return faction;
+    }
+
+    /**
+     * 可控制当前时间的TornApiKeySecurityNoticeManager测试子类。
+     */
+    private static class TestableSecurityNoticeManager extends TornApiKeySecurityNoticeManager {
+        private Instant now = Instant.parse("2026-12-29T00:00:00Z");
+
+        /**
+         * 构造测试子类。
+         *
+         * @param bot               机器人客户端
+         * @param factionManager    帮派配置管理器
+         * @param qqUserManager     QQ用户管理器
+         * @param sysSettingManager 系统设置管理器
+         */
+        TestableSecurityNoticeManager(Bot bot, TornSettingFactionManager factionManager,
+                                      TornQqUserManager qqUserManager, SysSettingManager sysSettingManager) {
+            super(bot, factionManager, qqUserManager, sysSettingManager);
+        }
+
+        /**
+         * 修改测试当前时间。
+         *
+         * @param now 新的当前时间
+         */
+        void setNow(Instant now) {
+            this.now = now;
+        }
+
+        @Override
+        protected Instant currentInstant() {
+            return now;
+        }
     }
 }

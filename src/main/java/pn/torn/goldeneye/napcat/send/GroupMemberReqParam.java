@@ -10,15 +10,29 @@ import pn.torn.goldeneye.base.bot.BotHttpReqParam;
  * 获取群成员请求参数
  *
  * @author Bai
- * @version 0.1.0
+ * @version 1.10.0
  * @since 2025.07.031
  */
-@AllArgsConstructor
 public class GroupMemberReqParam implements BotHttpReqParam {
     /**
      * 群聊ID
      */
     private final long groupId;
+    /**
+     * 是否绕过NapCat缓存直接请求腾讯服务器
+     */
+    private final boolean noCache;
+
+    /**
+     * 获取群成员列表请求参数。
+     *
+     * @param groupId 群聊ID
+     * @param noCache 是否绕过NapCat缓存直接请求腾讯服务器
+     */
+    public GroupMemberReqParam(long groupId, boolean noCache) {
+        this.groupId = groupId;
+        this.noCache = noCache;
+    }
 
     @Override
     public HttpMethod method() {
@@ -32,7 +46,7 @@ public class GroupMemberReqParam implements BotHttpReqParam {
 
     @Override
     public Object body() {
-        return new GroupMemberBody(this.groupId, true);
+        return new GroupMemberBody(this.groupId, this.noCache);
     }
 
     @AllArgsConstructor
@@ -44,7 +58,7 @@ public class GroupMemberReqParam implements BotHttpReqParam {
         @JsonProperty("group_id")
         private long groupId;
         /**
-         * 是否启用缓存
+         * 是否绕过缓存
          */
         @JsonProperty("no_cache")
         private boolean noCache;
