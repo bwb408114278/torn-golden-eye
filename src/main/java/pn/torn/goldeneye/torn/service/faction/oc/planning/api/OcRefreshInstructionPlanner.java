@@ -22,7 +22,7 @@ import java.util.*;
  * <p>同时输出匿名结构化Shadow日志，日志不包含成员、岗位、内部排程或奖励明细。</p>
  *
  * @author Bai
- * @version 1.3.0
+ * @version 1.10.0
  * @since 2026.07.17
  */
 @Slf4j
@@ -145,7 +145,8 @@ public class OcRefreshInstructionPlanner {
         OcRefreshInstructionPlan plan = new OcRefreshInstructionPlan(snapshot.factionId(),
                 snapshot.snapshotTime(), mode, context.plannedEmptyOcCounts(),
                 vector.normalCount(), vector.highCount(), safety.lowerBound(),
-                reason(vector, context, assessment), context.configurationStatus(),
+                reason(vector, mode, context, assessment, riskFlags, reasonCodes),
+                context.configurationStatus(),
                 assessment.proofStatus(), riskFlags, reasonCodes, nextCriticalReleaseAt,
                 pauseAllowed, pauseSelected, pauseSelected ? selectedPauseDuration : null,
                 replanWindow, evidenceLevel, occupancySummary, warnings);
@@ -162,7 +163,11 @@ public class OcRefreshInstructionPlanner {
      * @return Shadow匿名事实
      */
     ShadowFacts buildShadowFacts(OcRefreshSafetyResult safety, OcPlanMode mode) {
-        SafeCandidate baseline = safety.zeroPauseBaseline();
+        SafeCandidate zeroBaseline = safety.zeroPauseBaseline();
+        boolean recoveryActive = zeroBaseline == null && safety.recoveryBaseline() != null;
+        SafeCandidate baseline = recoveryActive ? safety.recoveryBaseline() : zeroBaseline;
+        boolean baselineComparable = recoveryActive
+                ? safety.recoveryBaselineComparable() : safety.baselineComparable();
         int positiveCandidateCount = 0;
         boolean positiveCandidateProven = false;
         for (SafeCandidate candidate : safety.candidates()) {
@@ -171,9 +176,10 @@ public class OcRefreshInstructionPlanner {
             }
             positiveCandidateCount++;
             positiveCandidateProven |= modeSelector.isPositiveCandidateProven(candidate, mode,
-                    safety.candidates(), baseline, safety.baselineComparable());
+                    safety.candidates(), zeroBaseline, safety.baselineComparable(),
+                    safety.recoveryBaseline(), safety.recoveryBaselineComparable());
         }
-        return new ShadowFacts(baseline, safety.baselineComparable(),
+        return new ShadowFacts(baseline, baselineComparable,
                 positiveCandidateCount, positiveCandidateProven,
                 positiveCandidateCount > 0 && !positiveCandidateProven);
     }
@@ -241,39 +247,131 @@ public class OcRefreshInstructionPlanner {
     }
 
     /**
-     * 根据配置状态、证明状态和已选向量生成用户可读原因。
+     * 根据配置状态、证明状态、模式、风险事实和已选向量生成简短匿名原因。
      *
-     * @param selected   已选刷新向量
-     * @param context    刷新规划上下文
-     * @param assessment 时间线安全评估
-     * @return 刷新建议原因
+     * @param selected    已选刷新向量
+     * @param mode        刷新策略模式
+     * @param context     刷新规划上下文
+     * @param assessment  时间线安全评估
+     * @param riskFlags   生效风险标记集合
+     * @param reasonCodes 生效原因码集合
+     * @return 不含成员、ID、岗位、金额的刷新建议原因
      */
-    private String reason(OcRefreshVector selected, OcRefreshPlanningContext context,
-                          OcTimelineSafetyAssessment assessment) {
+    private String reason(OcRefreshVector selected, OcPlanMode mode,
+                          OcRefreshPlanningContext context,
+                          OcTimelineSafetyAssessment assessment,
+                          Set<OcRiskFlagEnum> riskFlags,
+                          Set<OcPlanReasonCodeEnum> reasonCodes) {
         if (context.configurationStatus() != OcConfigurationStatusEnum.VALID) {
-            return "规划配置存在错误，已停止自动刷新建议";
+            return "帮派OC配置异常，请联系管理员检查";
         }
-        if (assessment.reasonCodes().contains(
-                OcPlanReasonCodeEnum.PROOF_WINDOW_EXPIRED_FOR_NEW_REFRESH)) {
-            return "已进入操作提前区间，暂不新增刷新；等待或确认边界事实后重新运行";
+        if (isNearBoundary(assessment)) {
+            return "马上就要有OC到期或结算（30分钟内），请稍后再查";
         }
-        if (assessment.riskFlags().contains(OcRiskFlagEnum.DEADLOCK_RISK)) {
-            return "当前存在全帮卡死或被迫拆队风险，两个刷新池建议均为0";
+        if (riskFlags.contains(OcRiskFlagEnum.DEADLOCK_RISK)) {
+            return "当前人手极紧，新开容易卡死现有队伍";
         }
-        if (assessment.riskFlags().contains(OcRiskFlagEnum.HARD_OBLIGATION_AT_RISK)) {
-            return "已启动链义务存在无法履约风险，已阻断全部新增刷新";
+        if (riskFlags.contains(OcRiskFlagEnum.HARD_OBLIGATION_AT_RISK)) {
+            return "现有队伍或高阶链人手告急，需先保老队";
         }
         if (selected.totalCount() > 0) {
-            return "已按当前OC占用、达标成员和成员释放时间线证明建议次数可承接";
+            return "当前空闲与后续释放人手充足，可安全开新队";
+        }
+        return noRefreshReason(mode, context, assessment, riskFlags, reasonCodes);
+    }
+
+    /**
+     * 判断是否已进入临近业务边界的操作提前区间。
+     *
+     * @param assessment 时间线安全评估
+     * @return 证明窗口已失效或已进入操作提前区间时返回true
+     */
+    private boolean isNearBoundary(OcTimelineSafetyAssessment assessment) {
+        return assessment.reasonCodes().contains(
+                OcPlanReasonCodeEnum.PROOF_WINDOW_EXPIRED_FOR_NEW_REFRESH)
+                || assessment.reasonCodes().contains(
+                OcPlanReasonCodeEnum.REPLAN_LEAD_TIME_ALREADY_ENTERED);
+    }
+
+    /**
+     * 为零刷新结果生成简短匿名原因，覆盖超时、预算受限、保守遇现状停转、收益证据不足、
+     * 启发式未证明、无有效刷新池及现有队伍缺口或成员余量不足。
+     *
+     * @param mode        刷新策略模式
+     * @param context     刷新规划上下文
+     * @param assessment  时间线安全评估
+     * @param riskFlags   生效风险标记集合
+     * @param reasonCodes 生效原因码集合
+     * @return 简短的零刷新原因
+     */
+    private String noRefreshReason(OcPlanMode mode, OcRefreshPlanningContext context,
+                                   OcTimelineSafetyAssessment assessment,
+                                   Set<OcRiskFlagEnum> riskFlags,
+                                   Set<OcPlanReasonCodeEnum> reasonCodes) {
+        if (assessment.proofStatus() == OcProofStatusEnum.UNPROVEN_TIMEOUT) {
+            return "排期过于复杂导致计算超时，保守暂不开新队";
+        }
+        if (assessment.proofStatus() == OcProofStatusEnum.UNPROVEN_SEARCH_BUDGET
+                || assessment.lowerBound()) {
+            return "排期分支过多导致计算触顶，保守暂不开新队";
+        }
+        if (isConservativePauseBlocked(mode, riskFlags)) {
+            return "当前已有队伍需要等停转，保守模式不建议新开";
+        }
+        if (isEconomicEvidenceInsufficient(riskFlags, reasonCodes)) {
+            return "历史收益数据不足，收益模式暂不建议新开";
         }
         if (assessment.proofStatus() == OcProofStatusEnum.UNPROVEN_HEURISTIC_MISS) {
-            return "当前预算内未证明可安全承接新的完整阵容";
+            return "现有空闲人手不够同时保老队又开新队";
         }
         if (context.request().normalTemplates().isEmpty()
                 && context.request().highChains().isEmpty()) {
-            return "当前没有有效的计划刷新池配置";
+            return "帮派未配置可自动规划的OC列表";
         }
-        return "当前剩余达标成员无法证明可安全承接新的完整阵容";
+        if (hasExistingTeamGap(context)) {
+            return "现有队伍还有较多空位，空闲人手需优先补老队";
+        }
+        return "空闲达标人手不足，暂不够安全开新队";
+    }
+
+    /**
+     * 判断是否为保守模式遇到现状可恢复停转而阻断新增刷新。
+     *
+     * @param mode      刷新策略模式
+     * @param riskFlags 生效风险标记集合
+     * @return 保守模式且存在可恢复停转时返回true
+     */
+    private boolean isConservativePauseBlocked(OcPlanMode mode,
+                                               Set<OcRiskFlagEnum> riskFlags) {
+        return mode == OcPlanMode.CONSERVATIVE
+                && riskFlags.contains(OcRiskFlagEnum.RECOVERABLE_PAUSE_PRESENT);
+    }
+
+    /**
+     * 判断是否已标记收益证据不足。
+     *
+     * @param riskFlags   生效风险标记集合
+     * @param reasonCodes 生效原因码集合
+     * @return 存在收益证据不足事实时返回true
+     */
+    private boolean isEconomicEvidenceInsufficient(Set<OcRiskFlagEnum> riskFlags,
+                                                   Set<OcPlanReasonCodeEnum> reasonCodes) {
+        return riskFlags.contains(OcRiskFlagEnum.ECONOMIC_EVIDENCE_INSUFFICIENT)
+                || reasonCodes.contains(OcPlanReasonCodeEnum.ECONOMIC_EVIDENCE_INSUFFICIENT);
+    }
+
+    /**
+     * 判断当前是否存在占用成员余量的既有队伍缺口或计划内待启动义务。
+     *
+     * @param context 刷新规划上下文
+     * @return 存在待补位空缺或计划内无人OC时返回true
+     */
+    private boolean hasExistingTeamGap(OcRefreshPlanningContext context) {
+        if (!context.plannedEmptyOcCounts().isEmpty()) {
+            return true;
+        }
+        return context.request().obligations().stream()
+                .anyMatch(obligation -> !obligation.demand().getVacantSlots().isEmpty());
     }
 
     /**

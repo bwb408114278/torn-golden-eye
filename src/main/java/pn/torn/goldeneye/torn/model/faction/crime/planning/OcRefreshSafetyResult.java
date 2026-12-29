@@ -6,16 +6,18 @@ import java.util.List;
  * 有限事件时间线求解结果。持有整体安全评估、模式无关的已证明安全候选向量、
  * 求解耗时与匿名搜索遥测。
  *
- * @param assessment         时间线安全评估
- * @param candidates         已证明安全且已评分的候选向量，模式无关
- * @param lowerBound         建议是否仅为已证明刷新向量下界
- * @param elapsedMillis      求解耗时毫秒数
- * @param searchTelemetry    匿名搜索遥测，只含规模与预算命中计数
- * @param warnings           求解警告
- * @param zeroPauseBaseline  阶段二确定的全局零停转基准候选
- * @param baselineComparable 全局零停转基准是否具备收益比较条件
+ * @param assessment                 时间线安全评估
+ * @param candidates                 已证明安全且已评分的候选向量，模式无关
+ * @param lowerBound                 建议是否仅为已证明刷新向量下界
+ * @param elapsedMillis              求解耗时毫秒数
+ * @param searchTelemetry            匿名搜索遥测，只含规模与预算命中计数
+ * @param warnings                   求解警告
+ * @param zeroPauseBaseline          阶段二确定的全局零停转基准候选
+ * @param baselineComparable         全局零停转基准是否具备收益比较条件
+ * @param recoveryBaseline           无零停转基准时，(0,0)现状可恢复停转态作为A2对照基准；否则为null
+ * @param recoveryBaselineComparable 现状可恢复停转基准是否具备完整比较条件
  * @author Bai
- * @version 1.3.0
+ * @version 1.10.0
  * @since 2026.08.15
  */
 public record OcRefreshSafetyResult(
@@ -26,7 +28,33 @@ public record OcRefreshSafetyResult(
         OcSearchTelemetry searchTelemetry,
         List<String> warnings,
         SafeCandidate zeroPauseBaseline,
-        boolean baselineComparable) {
+        boolean baselineComparable,
+        SafeCandidate recoveryBaseline,
+        boolean recoveryBaselineComparable) {
+    /**
+     * 兼容不携带现状恢复基准的构造路径。
+     *
+     * @param assessment         时间线安全评估
+     * @param candidates         已证明安全的候选集合
+     * @param lowerBound         是否仅为已证明刷新向量下界
+     * @param elapsedMillis      求解耗时毫秒数
+     * @param searchTelemetry    匿名搜索遥测
+     * @param warnings           求解警告
+     * @param zeroPauseBaseline  全局零停转基准候选
+     * @param baselineComparable 全局零停转基准是否具备收益比较条件
+     */
+    public OcRefreshSafetyResult(OcTimelineSafetyAssessment assessment,
+                                 List<SafeCandidate> candidates,
+                                 boolean lowerBound,
+                                 long elapsedMillis,
+                                 OcSearchTelemetry searchTelemetry,
+                                 List<String> warnings,
+                                 SafeCandidate zeroPauseBaseline,
+                                 boolean baselineComparable) {
+        this(assessment, candidates, lowerBound, elapsedMillis, searchTelemetry, warnings,
+                zeroPauseBaseline, baselineComparable, null, false);
+    }
+
     /**
      * 兼容不携带基准证据的旧结果构造路径；缺失基准时收益模式必须fail-closed。
      *
@@ -44,7 +72,7 @@ public record OcRefreshSafetyResult(
                                  OcSearchTelemetry searchTelemetry,
                                  List<String> warnings) {
         this(assessment, candidates, lowerBound, elapsedMillis, searchTelemetry, warnings,
-                null, false);
+                null, false, null, false);
     }
 
     public OcRefreshSafetyResult {
@@ -62,9 +90,9 @@ public record OcRefreshSafetyResult(
      * @param timelineValue                            全部随机组合聚合后的真实时间线价值摘要
      * @param anchorCount                              已证明流动性锚点数量
      * @param valueEvidenceLevel                       最弱组合的价值证据层级
-     * @param zeroPauseBaselineComparable              全部相关组合是否均存在可比较的零新增停转基准
-     * @param pauseCandidateStrictlyBetterThanBaseline 含主动新增停转的收益候选是否严格优于零停转基准
-     * @param balancedPauseCandidateEligible           均衡级主动新增停转候选是否通过相对零停转基准的准入；仅表示"业务价值严格提高或保证完整释放严格提前"的均衡级结论，不能作为收益级严格优于事实使用
+     * @param zeroPauseBaselineComparable              全部相关组合是否均存在可比较的零新增停转基准（A2下为对照基准可比较）
+     * @param pauseCandidateStrictlyBetterThanBaseline 含主动新增停转的收益候选是否严格优于对照基准
+     * @param balancedPauseCandidateEligible           均衡级主动新增停转候选是否通过相对对照基准的准入；仅表示"业务价值严格提高或保证完整释放严格提前"的均衡级结论，不能作为收益级严格优于事实使用
      */
     public record SafeCandidate(
             OcRefreshVector vector,

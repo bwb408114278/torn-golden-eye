@@ -19,7 +19,7 @@ import java.util.Optional;
  * 零新增停转替代时间线，PRIOR_ONLY先验须相对替代候选可稳定区分。</p>
  *
  * @author Bai
- * @version 1.3.0
+ * @version 1.10.0
  * @since 2026.07.17
  */
 @Component
@@ -51,10 +51,12 @@ public class OcRefreshModeSelector {
             return Optional.empty();
         }
         List<SafeCandidate> candidates = safety.candidates();
-        SafeCandidate zeroPauseBaseline = safety.zeroPauseBaseline();
+        BaselineContext baseline = new BaselineContext(safety.zeroPauseBaseline(),
+                safety.baselineComparable(), safety.recoveryBaseline(),
+                safety.recoveryBaselineComparable());
         List<SafeCandidate> eligible = candidates.stream()
-                .filter(candidate -> withinPausePolicy(candidate, mode, candidates,
-                        zeroPauseBaseline, safety.baselineComparable())).toList();
+                .filter(candidate -> withinPausePolicy(candidate, mode, candidates, baseline))
+                .toList();
         return eligible.stream().max(comparator(mode));
     }
 
@@ -73,50 +75,59 @@ public class OcRefreshModeSelector {
     /**
      * 判断候选是否满足指定模式的选择前提。
      *
-     * <p>保守按零停转层级放宽；均衡级主动新增停转必须在阶段二证明相对零停转基准
-     * "价值严格提高或完整释放严格提前"准入后才可参与均衡排序，过滤先于排序发生；
-     * 收益模式的正向量必须具备可用的完整价值证据，金额证据不足的候选仅用于匿名说明，
-     * 不得提高刷新建议。</p>
+     * <p>保守严守零停转；均衡允许零停转及通过均衡准入的均衡级停转；收益允许零停转、
+     * 均衡级与通过收益准入的收益级停转。A2口径下不存在零停转基准时，均衡与收益以(0,0)
+     * 现状可恢复停转态为对照基准，零向量仍作为无合格正向量时的保底。</p>
      *
-     * @param candidate          安全候选
-     * @param mode               刷新策略模式
-     * @param candidates         本次求解的完整安全候选集合
-     * @param zeroPauseBaseline  候选集合中的最优零停转替代候选；不存在时为null
-     * @param baselineComparable 全局零停转基准是否具备收益比较条件
+     * @param candidate  安全候选
+     * @param mode       刷新策略模式
+     * @param candidates 本次求解的完整安全候选集合
+     * @param baseline   有效对照基准上下文
      * @return 满足政策时返回true
      */
     private boolean withinPausePolicy(SafeCandidate candidate, OcPlanMode mode,
                                       List<SafeCandidate> candidates,
-                                      SafeCandidate zeroPauseBaseline,
-                                      boolean baselineComparable) {
+                                      BaselineContext baseline) {
         return switch (mode) {
             case CONSERVATIVE -> candidate.pauseTier() == SafeCandidate.PauseTier.ZERO_PAUSE;
-            case BALANCED -> candidate.pauseTier() == SafeCandidate.PauseTier.ZERO_PAUSE
-                    || (candidate.pauseTier() == SafeCandidate.PauseTier.WITHIN_BALANCED
-                    && candidate.balancedPauseCandidateEligible());
-            case PROFIT -> withinProfitPolicy(candidate, candidates, zeroPauseBaseline,
-                    baselineComparable);
+            case BALANCED -> withinBalancedPolicy(candidate, baseline);
+            case PROFIT -> withinProfitPolicy(candidate, candidates, baseline);
         };
+    }
+
+    /**
+     * 判断候选是否满足均衡模式选点前提：零停转直接允许；A2现状可恢复停转下零向量作为保底；
+     * 均衡级停转须通过阶段二均衡准入。
+     *
+     * @param candidate 安全候选
+     * @param baseline  有效对照基准上下文
+     * @return 满足均衡模式前提时返回true
+     */
+    private boolean withinBalancedPolicy(SafeCandidate candidate, BaselineContext baseline) {
+        if (candidate.pauseTier() == SafeCandidate.PauseTier.ZERO_PAUSE) {
+            return true;
+        }
+        if (candidate.vector().totalCount() == 0 && baseline.recoveryBaseline() != null) {
+            return true;
+        }
+        return candidate.pauseTier() == SafeCandidate.PauseTier.WITHIN_BALANCED
+                && candidate.balancedPauseCandidateEligible();
     }
 
     /**
      * 判断候选是否满足收益模式选点前提。
      *
-     * <p>零向量不受价值证据限制；正向量要求证据层级可用。收益级停转必须在
-     * 组合评估中证明严格优于零停转基准，且在最终候选集合中仍严格优于当前
-     * 最优零新增停转替代时间线，防止搜索顺序缺口放宽门禁；基准不存在或
-     * 不可比较时fail-closed。零停转或均衡级停转候选在PRIOR_ONLY先验
-     * 可区分时也允许参与收益模式选点。</p>
+     * <p>零向量不受价值证据限制；正向量要求证据层级可用。A1收益级停转须严格优于零停转基准；
+     * A2以(0,0)现状可恢复停转态为对照基准，正向量须不恶化现状延迟且通过收益准入。
+     * 零停转或A1均衡级停转候选在PRIOR_ONLY先验可区分时允许参与收益模式选点。</p>
      *
-     * @param candidate          安全候选
-     * @param candidates         本次求解的完整安全候选集合
-     * @param zeroPauseBaseline  候选集合中的最优零停转替代候选；不存在时为null
-     * @param baselineComparable 全局零停转基准是否具备收益比较条件
+     * @param candidate  安全候选
+     * @param candidates 本次求解的完整安全候选集合
+     * @param baseline   有效对照基准上下文
      * @return 满足收益模式前提时返回true
      */
     private boolean withinProfitPolicy(SafeCandidate candidate, List<SafeCandidate> candidates,
-                                       SafeCandidate zeroPauseBaseline,
-                                       boolean baselineComparable) {
+                                       BaselineContext baseline) {
         if (candidate.vector().totalCount() == 0) {
             return true;
         }
@@ -124,34 +135,51 @@ public class OcRefreshModeSelector {
             return false;
         }
         if (candidate.pauseTier() == SafeCandidate.PauseTier.WITHIN_PROFIT) {
-            return baselineComparable && zeroPauseBaseline != null
-                    && hasCompleteValueEvidence(zeroPauseBaseline)
-                    && candidate.zeroPauseBaselineComparable()
-                    && candidate.pauseCandidateStrictlyBetterThanBaseline();
+            return profitPauseQualified(candidate, baseline);
+        }
+        if (candidate.pauseTier() == SafeCandidate.PauseTier.WITHIN_BALANCED
+                && baseline.recoveryActive()) {
+            return profitPauseQualified(candidate, baseline);
         }
         return hasComparableEvidence(candidate, candidates);
     }
 
     /**
-     * 判断正向候选是否具备与调用模式一致的已证明资格。
+     * 判断含主动停转的候选是否具备相对有效对照基准的收益准入事实。
      *
-     * <p>先按调用模式限制可参与的停转层级，再执行对应资格判断：保守模式只承认
-     * 零停转层级；均衡模式额外承认通过阶段二均衡准入的{@code WITHIN_BALANCED}
-     * 正向候选，收益级停转候选不得借均衡模式提高建议；收益模式沿用各停转层级
-     * 既有收益资格判断。零停转正向候选的证据判断与模式无关，保持既有逻辑。</p>
+     * @param candidate 含主动停转的候选
+     * @param baseline  有效对照基准上下文
+     * @return 基准完整可比较、证据可用且候选严格优于基准时返回true
+     */
+    private boolean profitPauseQualified(SafeCandidate candidate, BaselineContext baseline) {
+        SafeCandidate reference = baseline.recoveryActive()
+                ? baseline.recoveryBaseline() : baseline.zeroBaseline();
+        boolean comparable = baseline.recoveryActive()
+                ? baseline.recoveryComparable() : baseline.zeroComparable();
+        return comparable && hasCompleteValueEvidence(reference)
+                && candidate.zeroPauseBaselineComparable()
+                && candidate.pauseCandidateStrictlyBetterThanBaseline();
+    }
+
+    /**
+     * 判断正向候选在含A2现状恢复基准时是否具备与调用模式一致的已证明资格。
      *
-     * @param candidate          待判断的正向候选
-     * @param mode               调用方的刷新策略模式
-     * @param candidates         当前求解结果中的全部候选
-     * @param zeroPauseBaseline  阶段二确定的全局零停转基准
-     * @param baselineComparable 全局零停转基准是否具备收益比较条件
+     * @param candidate                  待判断的正向候选
+     * @param mode                       调用方的刷新策略模式
+     * @param candidates                 当前求解结果中的全部候选
+     * @param zeroPauseBaseline          阶段二确定的A1零停转基准
+     * @param baselineComparable         A1零停转基准是否具备收益比较条件
+     * @param recoveryBaseline           A2现状可恢复停转对照基准；不适用时为null
+     * @param recoveryBaselineComparable A2对照基准是否完整可比较
      * @return 证据完整且满足当前候选停转层级在指定模式下的资格时返回true
      */
     public boolean isPositiveCandidateProven(SafeCandidate candidate,
                                              OcPlanMode mode,
                                              List<SafeCandidate> candidates,
                                              SafeCandidate zeroPauseBaseline,
-                                             boolean baselineComparable) {
+                                             boolean baselineComparable,
+                                             SafeCandidate recoveryBaseline,
+                                             boolean recoveryBaselineComparable) {
         if (candidate == null || candidate.vector().totalCount() <= 0
                 || !hasCompleteValueEvidence(candidate)) {
             return false;
@@ -159,15 +187,17 @@ public class OcRefreshModeSelector {
         if (!pauseTierAllowedForMode(candidate.pauseTier(), mode)) {
             return false;
         }
+        BaselineContext baseline = new BaselineContext(zeroPauseBaseline, baselineComparable,
+                recoveryBaseline, recoveryBaselineComparable);
         if (candidate.pauseTier() == SafeCandidate.PauseTier.WITHIN_PROFIT) {
-            return baselineComparable && zeroPauseBaseline != null
-                    && hasCompleteValueEvidence(zeroPauseBaseline)
-                    && candidate.zeroPauseBaselineComparable()
-                    && candidate.pauseCandidateStrictlyBetterThanBaseline();
+            return profitPauseQualified(candidate, baseline);
         }
         if (candidate.pauseTier() == SafeCandidate.PauseTier.WITHIN_BALANCED) {
             if (mode == OcPlanMode.BALANCED) {
                 return candidate.balancedPauseCandidateEligible();
+            }
+            if (baseline.recoveryActive()) {
+                return profitPauseQualified(candidate, baseline);
             }
             return hasComparableEvidence(candidate, candidates);
         }
@@ -345,8 +375,7 @@ public class OcRefreshModeSelector {
             }
             int normal = Integer.compare(left.vector().normalCount(),
                     right.vector().normalCount());
-            return normal != 0 ? normal
-                    : Integer.compare(left.vector().highCount(), right.vector().highCount());
+            return normal == 0 ? Integer.compare(left.vector().highCount(), right.vector().highCount()) : normal;
         };
     }
 
@@ -384,5 +413,27 @@ public class OcRefreshModeSelector {
             return 0;
         }
         return right.compareTo(left);
+    }
+
+    /**
+     * 有效对照基准上下文：A1使用最优零停转基准，A2在零停转基准缺失时使用(0,0)现状可恢复停转态。
+     *
+     * @param zeroBaseline       A1零停转基准；不存在时为null
+     * @param zeroComparable     A1零停转基准是否完整可比较
+     * @param recoveryBaseline   A2现状可恢复停转对照基准；不适用时为null
+     * @param recoveryComparable A2对照基准是否完整可比较
+     */
+    private record BaselineContext(SafeCandidate zeroBaseline,
+                                   boolean zeroComparable,
+                                   SafeCandidate recoveryBaseline,
+                                   boolean recoveryComparable) {
+        /**
+         * 判断是否处于A2现状可恢复停转基准口径。
+         *
+         * @return 零停转基准缺失且存在A2对照基准时返回true
+         */
+        private boolean recoveryActive() {
+            return zeroBaseline == null && recoveryBaseline != null;
+        }
     }
 }

@@ -14,7 +14,7 @@ import java.util.Set;
  * 也不输出时间线评估、证明状态、原因码、停转上限或收益证据说明。</p>
  *
  * @author Bai
- * @version 1.9.2
+ * @version 1.10.0
  * @since 2026.07.17
  */
 @Component
@@ -26,6 +26,8 @@ public class OcNewTeamPlanRenderer {
     private static final String REEVALUATE_AFTER_SUFFIX = " 后重新评估";
     private static final String CRITICAL_RELEASE_PREFIX = "关键成员释放后（预计 ";
     private static final String NOW_TEXT = "现在";
+    private static final String NO_REFRESH_REASON_PREFIX = "\n原因: ";
+    private static final String DEFAULT_NO_REFRESH_REASON = "空闲达标人手不足，暂不够安全开新队";
 
     /**
      * 渲染刷新操作指令，不输出成员、岗位或加入时间。
@@ -65,7 +67,8 @@ public class OcNewTeamPlanRenderer {
             result.append("\n⚠ 存在全帮卡死风险");
         }
         if (plan.normalRefreshCount() == 0 && plan.highRefreshCount() == 0) {
-            result.append("\n暂不刷新");
+            result.append("\n暂不刷新")
+                    .append(NO_REFRESH_REASON_PREFIX).append(noRefreshReason(plan));
             return;
         }
         if (plan.normalRefreshCount() > 0) {
@@ -78,6 +81,20 @@ public class OcNewTeamPlanRenderer {
             result.append("\n本次建议含短时停转方案");
         }
         result.append("\n完成后重新运行 OC新队#").append(plan.mode().getCommand());
+    }
+
+    /**
+     * 获取零刷新时的简短匿名原因；计划原因缺失或空白时使用默认兜底文案。
+     *
+     * @param plan 刷新操作指令
+     * @return 不含成员、ID、岗位、金额且不含“现在”的简短原因
+     */
+    private String noRefreshReason(OcRefreshInstructionPlan plan) {
+        String reason = plan.reason();
+        if (reason == null || reason.isBlank()) {
+            return DEFAULT_NO_REFRESH_REASON;
+        }
+        return reason.trim();
     }
 
     /**

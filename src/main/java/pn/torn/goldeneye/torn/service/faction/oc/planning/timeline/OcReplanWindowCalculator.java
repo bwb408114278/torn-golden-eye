@@ -13,7 +13,7 @@ import java.util.Set;
  * 重新评估窗口计算器。按业务边界提前30分钟计算最晚重新评估时间。
  *
  * @author Bai
- * @version 1.3.0
+ * @version 1.10.0
  * @since 2026.08.15
  */
 @Component
@@ -48,7 +48,6 @@ public class OcReplanWindowCalculator {
             nextReplanAt = latestReplanAt == null ? snapshotTime : latestReplanAt;
         } else if (latestReplanAt != null && nextReplanAt.isAfter(latestReplanAt)) {
             nextReplanAt = latestReplanAt;
-            reasonCodes.add(OcPlanReasonCodeEnum.REPLAN_REQUIRED_NOW);
         }
         return new OcReplanWindow(nextReplanAt,
                 latestReplanAt == null ? snapshotTime : latestReplanAt, reasonCodes);

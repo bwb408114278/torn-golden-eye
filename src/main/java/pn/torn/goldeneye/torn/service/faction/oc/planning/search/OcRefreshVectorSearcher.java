@@ -1,36 +1,48 @@
 package pn.torn.goldeneye.torn.service.faction.oc.planning.search;
 
-import pn.torn.goldeneye.torn.model.faction.crime.planning.*;
+import pn.torn.goldeneye.torn.model.faction.crime.planning.OcRefreshSafetyRequest;
+import pn.torn.goldeneye.torn.model.faction.crime.planning.OcRefreshSafetyResult.SafeCandidate;
+import pn.torn.goldeneye.torn.model.faction.crime.planning.OcRefreshVector;
+import pn.torn.goldeneye.torn.model.faction.crime.planning.OcTimelineValueSummary;
+import pn.torn.goldeneye.torn.model.faction.crime.planning.OcValueEvidence;
 import pn.torn.goldeneye.torn.service.faction.oc.planning.evidence.OcEconomicValueComparator;
+import pn.torn.goldeneye.torn.service.faction.oc.planning.search.OcRefreshVectorEvaluator.BaselineState;
 import pn.torn.goldeneye.torn.service.faction.oc.planning.search.OcRefreshVectorEvaluator.EvaluationRun;
 import pn.torn.goldeneye.torn.service.faction.oc.planning.search.OcRefreshVectorEvaluator.SearchMetrics;
-import pn.torn.goldeneye.torn.service.faction.oc.planning.search.OcRefreshVectorEvaluator.VectorEvaluation;
-import pn.torn.goldeneye.torn.service.faction.oc.planning.timeline.OcPausePolicyEvaluator;
 import pn.torn.goldeneye.torn.service.faction.oc.planning.timeline.OcProofWindow;
 import pn.torn.goldeneye.torn.service.faction.oc.planning.timeline.OcTimelineEventScheduler;
+import pn.torn.goldeneye.torn.service.faction.oc.planning.timeline.OcTimelinePolicy;
 import pn.torn.goldeneye.torn.service.faction.oc.planning.timeline.OcVectorSearchPort;
 
+import java.time.Duration;
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 
 /**
- * 时间线刷新向量搜索器。按总刷新次数递增枚举普通/高阶次数分配，
- * 委托组合评估器验证每个向量，并用确定性组合评估预算截断搜索，
- * 保证同一快照的搜索结果确定。纯内存对象，不访问数据库、HTTP或Redis。
+ * 时间线刷新向量搜索器。先用(0,0)建立现状延迟基线，再分别沿零停转、6小时均衡、
+ * 12小时收益三档前沿做阶梯搜索：每档在固定高阶次数上二分最大可行普通次数，
+ * 递增高阶次数时以上一档最大普通次数为阶梯上界；延迟红线直接参与每档可行性判定。
  *
- * <p>搜索阶段只收集候选事实；搜索结束后统一形成全局零新增停转替代基准，
- * 再分别重建收益级与均衡级停转候选的模式资格。</p>
+ * <p>单次搜索内按向量缓存评估结果避免重复模拟，预算用尽、超时或截断立即停止并
+ * fail-closed标记；全量收集后统一形成A1零停转基准或A2现状可恢复停转对照基准，
+ * 再重判均衡与收益候选资格。纯内存对象，不访问数据库、HTTP或Redis。</p>
  *
  * @author Bai
- * @version 1.3.0
+ * @version 1.10.0
  * @since 2026.08.15
  */
 public class OcRefreshVectorSearcher implements OcVectorSearchPort {
     /**
-     * 组合评估预算：以确定性计数截断搜索，保证同一快照结果确定；时间预算仅作兜底。
+     * 组合评估预算：覆盖三档前沿确定性搜索的最大代表组合尝试次数；时间预算仅作兜底。
      */
-    private static final int MAX_COMBINATION_EVALUATIONS = 60;
+    private static final int MAX_COMBINATION_EVALUATIONS = 500;
+
+    private static final List<SafeCandidate.PauseTier> FRONTIER_TIERS = List.of(
+            SafeCandidate.PauseTier.ZERO_PAUSE,
+            SafeCandidate.PauseTier.WITHIN_BALANCED,
+            SafeCandidate.PauseTier.WITHIN_PROFIT);
 
     private static final OcEconomicValueComparator VALUE_COMPARATOR =
             new OcEconomicValueComparator();
@@ -56,12 +68,11 @@ public class OcRefreshVectorSearcher implements OcVectorSearchPort {
      * @param scheduler 时间线事件推进器
      */
     public OcRefreshVectorSearcher(int maxSearch, OcTimelineEventScheduler scheduler) {
-        this(maxSearch, new OcRefreshVectorEvaluator(scheduler,
-                new OcPausePolicyEvaluator()));
+        this(maxSearch, new OcRefreshVectorEvaluator(scheduler));
     }
 
     /**
-     * 按总刷新次数递增搜索全部普通池和高阶池向量。
+     * 沿三档前沿阶梯搜索全部已证明安全的普通池与高阶池向量，并完成阶段二基准收敛。
      *
      * @param request            求解请求
      * @param evidenceByTemplate 按模板键索引的价值证据
@@ -74,26 +85,17 @@ public class OcRefreshVectorSearcher implements OcVectorSearchPort {
                                         Map<String, OcValueEvidence> evidenceByTemplate,
                                         long deadline,
                                         OcProofWindow proofWindow) {
-        List<OcRefreshSafetyResult.SafeCandidate> safe = new ArrayList<>();
-        List<OcRefreshVector> failed = new ArrayList<>();
-        SearchOutput output = new SearchOutput(safe, failed);
         CombinationBudget budget = new CombinationBudget(MAX_COMBINATION_EVALUATIONS);
         SearchMetrics metrics = new SearchMetrics();
-        EvaluationRun run = new EvaluationRun(request, evidenceByTemplate, deadline,
-                budget, proofWindow, metrics);
-        boolean timedOut = false;
-        for (int total = 0; total <= maxSearch * 2 && !timedOut; total++) {
-            timedOut = searchTotal(run, total, output);
+        EvaluationRun run = new EvaluationRun(request, evidenceByTemplate, deadline, budget,
+                proofWindow, metrics, new BaselineState(), new LinkedHashMap<>());
+        SearchContext context = new SearchContext(run);
+        OcRefreshVector zeroVector = new OcRefreshVector(0, 0);
+        initializeBaseline(context, zeroVector, evaluator.evaluateVector(run, zeroVector));
+        if (context.baselineReady && !context.stopped()) {
+            walkFrontier(context);
         }
-        OcRefreshSafetyResult.SafeCandidate baseline =
-                VALUE_COMPARATOR.bestZeroPauseBaseline(output.safe());
-        boolean zeroPauseComparisonComplete = isZeroPauseComparisonComplete(output.safe(),
-                timedOut, budget.exhausted(), metrics, baseline);
-        List<OcRefreshSafetyResult.SafeCandidate> finalized = finalizeCandidates(output.safe(),
-                zeroPauseComparisonComplete, baseline);
-        return new OcVectorSearchOutcome(finalized, timedOut, budget.exhausted(),
-                budget.consumed(), metrics.budgetTruncations(), metrics.alternativesCapHits(),
-                baseline, zeroPauseComparisonComplete);
+        return finish(context, budget, metrics);
     }
 
     /**
@@ -103,89 +105,191 @@ public class OcRefreshVectorSearcher implements OcVectorSearchPort {
      * @return 任一池次数达到搜索上限时返回true
      */
     @Override
-    public boolean touchesSearchLimit(List<OcRefreshSafetyResult.SafeCandidate> candidates) {
+    public boolean touchesSearchLimit(List<SafeCandidate> candidates) {
         return candidates.stream().anyMatch(candidate ->
                 candidate.vector().normalCount() == maxSearch
                         || candidate.vector().highCount() == maxSearch);
     }
 
     /**
-     * 搜索指定总刷新次数下的全部普通/高阶次数分配。
+     * 处理(0,0)基线评估结果：仅完整评估成功时写入现状延迟基线并记录零向量候选。
      *
-     * @param run    本次搜索的共享评估上下文
-     * @param total  当前总刷新次数
-     * @param output 搜索结果输出集合
-     * @return 是否因时间预算终止
+     * @param context    搜索上下文
+     * @param vector     零向量
+     * @param evaluation 零向量评估结果
      */
-    private boolean searchTotal(EvaluationRun run, int total, SearchOutput output) {
-        for (int high = Math.max(0, total - maxSearch); high <= Math.min(maxSearch, total);
-             high++) {
-            StepStatus status = tryVector(run,
-                    new OcRefreshVector(total - high, high), output);
-            if (status != StepStatus.CONTINUE) {
-                return status == StepStatus.STOP_TIMEOUT;
-            }
-        }
-        return false;
-    }
-
-    /**
-     * 评估单个刷新向量并归类结果。此阶段只收集向量安全和时间线事实，
-     * 收益级停转资格在全部搜索结束后统一判定。
-     *
-     * @param run    本次搜索的共享评估上下文
-     * @param vector 待评估刷新向量
-     * @param output 搜索结果输出集合
-     * @return 向量处理结果
-     */
-    private StepStatus tryVector(EvaluationRun run, OcRefreshVector vector,
-                                 SearchOutput output) {
-        if (hasFailedSubset(vector, output.failed())) {
-            return StepStatus.CONTINUE;
-        }
-        VectorEvaluation evaluation = evaluator.evaluateVector(run, vector);
+    private void initializeBaseline(SearchContext context, OcRefreshVector vector,
+                                    VectorEvaluation evaluation) {
         if (evaluation.status() == VectorEvaluation.Status.TIMEOUT) {
-            return StepStatus.STOP_TIMEOUT;
+            context.timedOut = true;
+            return;
         }
         if (evaluation.status() == VectorEvaluation.Status.BUDGET_EXHAUSTED) {
-            if (evaluation.candidate() != null) {
-                output.safe().add(evaluation.candidate());
-            }
-            return StepStatus.STOP_BUDGET;
+            context.budgetStopped = true;
+            return;
         }
-        if (evaluation.status() == VectorEvaluation.Status.FAILED) {
-            output.failed().add(vector);
-        } else {
-            output.safe().add(evaluation.candidate());
+        if (evaluation.status() != VectorEvaluation.Status.SAFE
+                || evaluation.candidate() == null) {
+            return;
         }
-        return StepStatus.CONTINUE;
+        context.data(vector, evaluation.candidate());
+        context.run.baseline().accept(evaluation.candidate());
+        context.baselineReady = true;
     }
 
     /**
-     * 判断零停转基准比较是否完整。该完整性同时约束均衡级与收益级的
-     * 阶段二资格收敛：任一退化事实存在时两个停转层级的候选都必须fail-closed。
+     * 顺序遍历零停转、均衡、收益三档前沿。
      *
-     * @param candidates      阶段一已证明安全候选
-     * @param timedOut        是否超时
-     * @param budgetExhausted 是否耗尽组合预算
-     * @param metrics         搜索遥测
-     * @param baseline        阶段二全局零停转基准
-     * @return 零停转基准比较完整时返回true
+     * @param context 搜索上下文
      */
-    private boolean isZeroPauseComparisonComplete(
-            List<OcRefreshSafetyResult.SafeCandidate> candidates,
-            boolean timedOut,
-            boolean budgetExhausted,
-            SearchMetrics metrics,
-            OcRefreshSafetyResult.SafeCandidate baseline) {
-        return !timedOut && !budgetExhausted
-                && metrics.budgetTruncations() == 0
-                && metrics.alternativesCapHits() == 0
-                && !touchesSearchLimit(candidates)
-                && isComparableBaseline(baseline);
+    private void walkFrontier(SearchContext context) {
+        for (SafeCandidate.PauseTier tier : FRONTIER_TIERS) {
+            if (!walkTier(context, tier)) {
+                return;
+            }
+        }
     }
 
-    private boolean isComparableBaseline(OcRefreshSafetyResult.SafeCandidate baseline) {
+    /**
+     * 沿指定停转档位递增高阶次数，阶梯式追踪每个高阶次数下的最大可行普通次数。
+     *
+     * @param context 搜索上下文
+     * @param tier    当前停转档位
+     * @return 可继续下一档时返回true；超时或预算耗尽时返回false
+     */
+    private boolean walkTier(SearchContext context, SafeCandidate.PauseTier tier) {
+        int normalUpper = maxSearch;
+        for (int high = 0; high <= maxSearch; high++) {
+            int maxNormal = findMaxNormal(context, high, normalUpper, tier);
+            if (context.stopped()) {
+                return false;
+            }
+            if (maxNormal < 0) {
+                return true;
+            }
+            normalUpper = maxNormal;
+        }
+        return true;
+    }
+
+    /**
+     * 在给定高阶次数与普通次数上界内二分查找当前档位最大可行普通次数。
+     *
+     * @param context    搜索上下文
+     * @param high       高阶次数
+     * @param upperBound 普通次数上界
+     * @param tier       当前停转档位
+     * @return 最大可行普通次数；不存在时返回-1
+     */
+    private int findMaxNormal(SearchContext context, int high, int upperBound,
+                              SafeCandidate.PauseTier tier) {
+        int low = 0;
+        int highBound = upperBound;
+        int best = -1;
+        while (low <= highBound) {
+            int mid = (low + highBound) >>> 1;
+            ProbeResult probe = probe(context, new OcRefreshVector(mid, high), tier);
+            if (probe == ProbeResult.STOP_TIMEOUT || probe == ProbeResult.STOP_BUDGET) {
+                return -1;
+            }
+            if (probe == ProbeResult.FEASIBLE) {
+                best = mid;
+                low = mid + 1;
+            } else {
+                highBound = mid - 1;
+            }
+        }
+        return best;
+    }
+
+    /**
+     * 探测单个向量在指定停转档位下是否可行；可行时归入安全候选集合，必要时标记全局停止状态。
+     *
+     * @param context 搜索上下文
+     * @param vector  待探测刷新向量
+     * @param tier    当前停转档位
+     * @return 探测结果
+     */
+    private ProbeResult probe(SearchContext context, OcRefreshVector vector,
+                              SafeCandidate.PauseTier tier) {
+        VectorEvaluation evaluation = evaluator.evaluateVector(context.run, vector);
+        if (evaluation.status() == VectorEvaluation.Status.TIMEOUT) {
+            context.timedOut = true;
+            return ProbeResult.STOP_TIMEOUT;
+        }
+        if (evaluation.status() == VectorEvaluation.Status.BUDGET_EXHAUSTED) {
+            context.budgetStopped = true;
+            return ProbeResult.STOP_BUDGET;
+        }
+        if (evaluation.status() != VectorEvaluation.Status.SAFE
+                || evaluation.candidate() == null) {
+            return ProbeResult.INFEASIBLE;
+        }
+        if (evaluation.candidate().pauseTier().compareTo(tier) > 0) {
+            return ProbeResult.INFEASIBLE;
+        }
+        context.data(vector, evaluation.candidate());
+        return ProbeResult.FEASIBLE;
+    }
+
+    /**
+     * 汇总搜索事实：确定A1零停转基准或A2现状可恢复停转对照基准，并按完整性重判候选资格。
+     *
+     * @param context 搜索上下文
+     * @param budget  组合预算
+     * @param metrics 匿名遥测
+     * @return 向量搜索结果
+     */
+    private OcVectorSearchOutcome finish(SearchContext context, CombinationBudget budget,
+                                         SearchMetrics metrics) {
+        boolean timedOut = context.timedOut;
+        boolean budgetExhausted = budget.exhausted() || context.budgetStopped;
+        List<SafeCandidate> raw = new ArrayList<>(context.safe.values());
+        SafeCandidate zeroBaseline = VALUE_COMPARATOR.bestZeroPauseBaseline(raw);
+        SafeCandidate recoveryBaseline = findRecoveryBaseline(raw, zeroBaseline);
+        boolean frontierComplete = !timedOut && !budgetExhausted
+                && metrics.budgetTruncations() == 0
+                && !touchesSearchLimit(raw);
+        boolean zeroComparable = frontierComplete && isComparableBaseline(zeroBaseline);
+        boolean recoveryComparable = frontierComplete && zeroBaseline == null
+                && isComparableBaseline(recoveryBaseline);
+        List<SafeCandidate> finalized = raw.stream()
+                .map(candidate -> finalizeCandidate(candidate, zeroBaseline, zeroComparable,
+                        recoveryBaseline, recoveryComparable))
+                .toList();
+        return new OcVectorSearchOutcome(finalized, timedOut, budgetExhausted,
+                budget.consumed(), metrics.budgetTruncations(), metrics.alternativesCapHits(),
+                zeroBaseline, zeroComparable, recoveryBaseline, recoveryComparable);
+    }
+
+    /**
+     * 无零停转基准时，从候选中查找(0,0)现状可恢复停转态作为A2对照基准。
+     *
+     * @param candidates   全部安全候选
+     * @param zeroBaseline A1零停转基准；存在时A2不生效
+     * @return A2对照基准；不适用时返回null
+     */
+    private SafeCandidate findRecoveryBaseline(List<SafeCandidate> candidates,
+                                               SafeCandidate zeroBaseline) {
+        if (zeroBaseline != null) {
+            return null;
+        }
+        return candidates.stream()
+                .filter(candidate -> candidate.vector().totalCount() == 0)
+                .filter(candidate -> candidate.pauseTier()
+                        == SafeCandidate.PauseTier.WITHIN_BALANCED
+                        || candidate.pauseTier() == SafeCandidate.PauseTier.WITHIN_PROFIT)
+                .findFirst()
+                .orElse(null);
+    }
+
+    /**
+     * 判断基准候选是否具备完整比较条件：证据可用、既有义务延迟可证明且保证释放存在。
+     *
+     * @param baseline 基准候选
+     * @return 可比较时返回true
+     */
+    private boolean isComparableBaseline(SafeCandidate baseline) {
         return baseline != null && baseline.timelineValue() != null
                 && baseline.valueEvidenceLevel() != OcValueEvidence.Level.INSUFFICIENT
                 && baseline.timelineValue().evidenceLevel() != OcValueEvidence.Level.INSUFFICIENT
@@ -195,95 +299,162 @@ public class OcRefreshVectorSearcher implements OcVectorSearchPort {
     }
 
     /**
-     * 阶段二重建全部候选的模式级最终资格：收益级候选重建收益严格更优事实，
-     * 均衡级候选重建相对零停转基准的均衡准入事实。
-     *
-     * @param candidates         阶段一候选事实
-     * @param comparisonComplete 零停转基准比较是否完整
-     * @return 阶段二最终候选
-     */
-    private List<OcRefreshSafetyResult.SafeCandidate> finalizeCandidates(
-            List<OcRefreshSafetyResult.SafeCandidate> candidates,
-            boolean comparisonComplete,
-            OcRefreshSafetyResult.SafeCandidate baseline) {
-        return candidates.stream()
-                .map(candidate -> finalizeCandidate(candidate, baseline, comparisonComplete))
-                .toList();
-    }
-
-    /**
-     * 重建单个候选的模式级资格，避免阶段一的粗粒度事实成为最终结论。
-     *
-     * <p>{@code WITHIN_PROFIT}按收益级门禁重建两个收益字段；{@code WITHIN_BALANCED}
-     * 仅在比较完整且基准存在时写入均衡准入，收益级两个字段保留既有含义；
-     * {@code ZERO_PAUSE}与零向量不参与自比较，均衡准入保持false。</p>
+     * 阶段二重判单个候选的资格。A1以零停转基准比较，均衡档允许基线延迟加6小时，
+     * 收益档允许基线延迟加12小时；A2以现状可恢复停转态为对照基准，要求不恶化现状延迟。
      *
      * @param candidate          阶段一候选
-     * @param baseline           阶段二全局零停转基准
-     * @param comparisonComplete 零停转基准比较是否完整
+     * @param zeroBaseline       A1零停转基准；不存在时为null
+     * @param zeroComparable     A1基准是否完整可比较
+     * @param recoveryBaseline   A2现状可恢复停转对照基准；不适用时为null
+     * @param recoveryComparable A2对照基准是否完整可比较
      * @return 阶段二候选
      */
-    private OcRefreshSafetyResult.SafeCandidate finalizeCandidate(
-            OcRefreshSafetyResult.SafeCandidate candidate,
-            OcRefreshSafetyResult.SafeCandidate baseline,
-            boolean comparisonComplete) {
-        if (candidate.pauseTier() == OcRefreshSafetyResult.SafeCandidate.PauseTier.WITHIN_PROFIT) {
-            boolean comparable = comparisonComplete && baseline != null;
-            boolean strictlyBetter = comparable
-                    && VALUE_COMPARATOR.isStrictlyBetterThanZeroPauseBaseline(
-                    candidate, baseline);
-            return new OcRefreshSafetyResult.SafeCandidate(candidate.vector(), candidate.pauseTier(),
-                    candidate.timelineValue(), candidate.anchorCount(), candidate.valueEvidenceLevel(),
-                    comparable, strictlyBetter, false);
+    private SafeCandidate finalizeCandidate(SafeCandidate candidate,
+                                            SafeCandidate zeroBaseline,
+                                            boolean zeroComparable,
+                                            SafeCandidate recoveryBaseline,
+                                            boolean recoveryComparable) {
+        boolean recoveryActive = zeroBaseline == null && recoveryBaseline != null;
+        if (candidate.pauseTier() == SafeCandidate.PauseTier.WITHIN_PROFIT) {
+            return finalizeProfitCandidate(candidate, zeroBaseline, zeroComparable,
+                    recoveryBaseline, recoveryComparable, recoveryActive);
         }
-        if (candidate.pauseTier()
-                == OcRefreshSafetyResult.SafeCandidate.PauseTier.WITHIN_BALANCED) {
-            boolean eligible = comparisonComplete && baseline != null
-                    && VALUE_COMPARATOR.isEligibleForBalancedPause(candidate, baseline);
-            return new OcRefreshSafetyResult.SafeCandidate(candidate.vector(), candidate.pauseTier(),
-                    candidate.timelineValue(), candidate.anchorCount(), candidate.valueEvidenceLevel(),
-                    candidate.zeroPauseBaselineComparable(),
-                    candidate.pauseCandidateStrictlyBetterThanBaseline(), eligible);
+        if (candidate.pauseTier() == SafeCandidate.PauseTier.WITHIN_BALANCED) {
+            if (recoveryActive) {
+                return finalizeRecoveryBalancedCandidate(candidate, recoveryBaseline,
+                        recoveryComparable);
+            }
+            return finalizeBalancedCandidate(candidate, zeroBaseline, zeroComparable);
         }
         return candidate;
     }
 
     /**
-     * 判断当前向量是否包含已失败的子向量。
+     * 重判收益级停转候选资格：严格更优必须相对完整可比较的有效对照基准成立。
      *
-     * @param vector 当前刷新向量
-     * @param failed 已失败向量集合
-     * @return 存在失败子向量时返回true
+     * @param candidate          阶段一候选
+     * @param zeroBaseline       A1零停转基准
+     * @param zeroComparable     A1基准是否完整可比较
+     * @param recoveryBaseline   A2现状可恢复停转对照基准
+     * @param recoveryComparable A2对照基准是否完整可比较
+     * @param recoveryActive     当前是否处于A2口径
+     * @return 阶段二候选
      */
-    private boolean hasFailedSubset(OcRefreshVector vector, List<OcRefreshVector> failed) {
-        return failed.stream().anyMatch(item -> item.normalCount() <= vector.normalCount()
-                && item.highCount() <= vector.highCount());
+    private SafeCandidate finalizeProfitCandidate(SafeCandidate candidate,
+                                                  SafeCandidate zeroBaseline,
+                                                  boolean zeroComparable,
+                                                  SafeCandidate recoveryBaseline,
+                                                  boolean recoveryComparable,
+                                                  boolean recoveryActive) {
+        boolean comparable = recoveryActive ? recoveryComparable : zeroComparable;
+        SafeCandidate baseline = recoveryActive ? recoveryBaseline : zeroBaseline;
+        Duration allowance = recoveryActive ? Duration.ZERO
+                : OcTimelinePolicy.PROFIT_MAX_NEW_PAUSE;
+        boolean strictlyBetter = comparable && baseline != null
+                && VALUE_COMPARATOR.isStrictlyBetterWithDelayAllowance(candidate, baseline,
+                allowance);
+        return new SafeCandidate(candidate.vector(), candidate.pauseTier(),
+                candidate.timelineValue(), candidate.anchorCount(),
+                candidate.valueEvidenceLevel(), comparable, strictlyBetter, false);
     }
 
     /**
-     * 向量搜索的可变结果集合：已证明安全候选与已失败向量。
+     * 重判A1均衡级停转候选资格：允许既有义务延迟相对零停转基准增加不超过6小时。
      *
-     * @param safe   已证明安全候选输出集合
-     * @param failed 已失败向量输出集合
+     * @param candidate      阶段一候选
+     * @param zeroBaseline   A1零停转基准
+     * @param zeroComparable A1基准是否完整可比较
+     * @return 阶段二候选
      */
-    private record SearchOutput(List<OcRefreshSafetyResult.SafeCandidate> safe,
-                                List<OcRefreshVector> failed) {
+    private SafeCandidate finalizeBalancedCandidate(SafeCandidate candidate,
+                                                    SafeCandidate zeroBaseline,
+                                                    boolean zeroComparable) {
+        boolean eligible = zeroComparable && zeroBaseline != null
+                && VALUE_COMPARATOR.isEligibleForBalancedPause(candidate, zeroBaseline,
+                OcTimelinePolicy.BALANCED_MAX_NEW_PAUSE);
+        return new SafeCandidate(candidate.vector(), candidate.pauseTier(),
+                candidate.timelineValue(), candidate.anchorCount(),
+                candidate.valueEvidenceLevel(), candidate.zeroPauseBaselineComparable(),
+                candidate.pauseCandidateStrictlyBetterThanBaseline(), eligible);
     }
 
     /**
-     * 单个向量在向量搜索循环中的处理结果。
+     * 重判A2均衡级停转候选资格：相对(0,0)现状可恢复停转态比较且不恶化现状延迟。
+     *
+     * @param candidate          阶段一候选
+     * @param recoveryBaseline   A2现状可恢复停转对照基准
+     * @param recoveryComparable A2对照基准是否完整可比较
+     * @return 阶段二候选
      */
-    private enum StepStatus {
+    private SafeCandidate finalizeRecoveryBalancedCandidate(SafeCandidate candidate,
+                                                            SafeCandidate recoveryBaseline,
+                                                            boolean recoveryComparable) {
+        boolean strictlyBetter = recoveryComparable && VALUE_COMPARATOR
+                .isStrictlyBetterWithDelayAllowance(candidate, recoveryBaseline, Duration.ZERO);
+        boolean eligible = recoveryComparable && VALUE_COMPARATOR
+                .isEligibleForBalancedPause(candidate, recoveryBaseline, Duration.ZERO);
+        return new SafeCandidate(candidate.vector(), candidate.pauseTier(),
+                candidate.timelineValue(), candidate.anchorCount(),
+                candidate.valueEvidenceLevel(), recoveryComparable, strictlyBetter, eligible);
+    }
+
+    /**
+     * 搜索过程中的可变状态：共享评估上下文、已收集安全候选与全局停止标记。
+     */
+    private static final class SearchContext {
+        private final EvaluationRun run;
+        private final Map<OcRefreshVector, SafeCandidate> safe = new LinkedHashMap<>();
+        private boolean timedOut;
+        private boolean budgetStopped;
+        private boolean baselineReady;
+
         /**
-         * 继续评估下一个向量。
+         * 创建搜索上下文。
+         *
+         * @param run 共享评估上下文
          */
-        CONTINUE,
+        private SearchContext(EvaluationRun run) {
+            this.run = run;
+        }
+
+        /**
+         * 记录已证明安全的候选，同一向量只保留首次结果。
+         *
+         * @param vector    刷新向量
+         * @param candidate 安全候选
+         */
+        private void data(OcRefreshVector vector, SafeCandidate candidate) {
+            safe.putIfAbsent(vector, candidate);
+        }
+
+        /**
+         * 判断搜索是否因超时或预算终止。
+         *
+         * @return 已终止时返回true
+         */
+        private boolean stopped() {
+            return timedOut || budgetStopped;
+        }
+    }
+
+    /**
+     * 单次前沿探测结果。
+     */
+    private enum ProbeResult {
+        /**
+         * 当前档位可行。
+         */
+        FEASIBLE,
+        /**
+         * 当前档位不可行。
+         */
+        INFEASIBLE,
         /**
          * 达到时间预算，终止搜索。
          */
         STOP_TIMEOUT,
         /**
-         * 达到组合评估预算，终止搜索。
+         * 达到组合或展开预算，终止搜索。
          */
         STOP_BUDGET
     }
@@ -299,6 +470,11 @@ public class OcRefreshVectorSearcher implements OcVectorSearchPort {
             this.remaining = maxEvaluations;
         }
 
+        /**
+         * 尝试消费一次组合评估预算。
+         *
+         * @return 仍有预算时返回true
+         */
         boolean tryConsume() {
             if (remaining <= 0) {
                 return false;
@@ -308,10 +484,20 @@ public class OcRefreshVectorSearcher implements OcVectorSearchPort {
             return true;
         }
 
+        /**
+         * 判断预算是否已耗尽。
+         *
+         * @return 剩余预算不大于零时返回true
+         */
         boolean exhausted() {
             return remaining <= 0;
         }
 
+        /**
+         * 获取已消费的组合评估预算次数。
+         *
+         * @return 已消费次数
+         */
         int consumed() {
             return consumed;
         }

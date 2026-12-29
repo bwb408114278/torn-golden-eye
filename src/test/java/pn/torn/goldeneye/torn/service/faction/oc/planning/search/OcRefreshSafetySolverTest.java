@@ -18,7 +18,7 @@ import static org.junit.jupiter.api.Assertions.*;
  * OC刷新时间线求解器测试。
  *
  * @author Bai
- * @version 1.3.0
+ * @version 1.10.0
  * @since 2026.07.17
  */
 @DisplayName("OC刷新时间线求解")
@@ -59,7 +59,7 @@ class OcRefreshSafetySolverTest {
     }
 
     @Test
-    @DisplayName("成员在A完成后可非重叠复用加入B")
+    @DisplayName("成员在A完成后可加入首支新队，但24小时首人开动窗口阻止拖延到次日再开第二队")
     void shouldAllowFiniteNonOverlappingReuseAfterCompletion() {
         OcMemberCandidate member = member(1L, "Normal", NOW.plusHours(8));
         OcTimelineObligation full = fullObligation(10L, NOW.plusHours(8));
@@ -69,7 +69,49 @@ class OcRefreshSafetySolverTest {
         OcRefreshSafetyResult result = solver().solve(request, evidence("Normal"));
 
         assertTrue(isSafe(result, 1, 0), result.toString());
-        assertTrue(isSafe(result, 2, 0), result.toString());
+        assertFalse(isSafe(result, 2, 0),
+                "首队完成释放已在首人开动期限之后，不得再拖到次日开第二支新队: "
+                        + result);
+    }
+
+    @Test
+    @DisplayName("本轮新刷出的随机队首人须在创建后24小时内开动，超过24小时即不可行")
+    void shouldRequireRandomTeamFirstJoinWithinTwentyFourHours() {
+        OcTimelineObligation proofBoundary = fullObligation(40L, NOW.plusDays(4));
+        OcRefreshSafetyRequest onTime = request(
+                List.of(member(1L, "Normal", NOW.plusHours(24))),
+                List.of(proofBoundary), templates("Normal"), List.of());
+        OcRefreshSafetyRequest late = request(
+                List.of(member(1L, "Normal", NOW.plusHours(24).plusMinutes(1))),
+                List.of(proofBoundary), templates("Normal"), List.of());
+
+        OcRefreshSafetyResult onTimeResult = solver().solve(onTime, evidence("Normal"));
+        OcRefreshSafetyResult lateResult = solver().solve(late, evidence("Normal"));
+
+        assertTrue(isSafe(onTimeResult, 1, 0), onTimeResult.toString());
+        assertFalse(isSafe(lateResult, 1, 0),
+                "超过24小时首人开动期限的新刷出随机队不得记为安全: " + lateResult);
+    }
+
+    @Test
+    @DisplayName("链节点完成后动态生成的链后继首人须在完成时间后24小时内开动")
+    void shouldRequireDynamicChainSuccessorFirstJoinWithinTwentyFourHours() {
+        OcMemberCandidate rootMember = member(1L, "Root", NOW);
+        OcMemberCandidate onTimeChild = childMember(2L, NOW.plusHours(48));
+        OcMemberCandidate lateChild = childMember(3L, NOW.plusHours(48).plusMinutes(1));
+        List<OcTeamDemand> chain = List.of(template("Root", 1), childTemplate("Child", 1));
+        OcTimelineObligation proofBoundary = unprovableBoundaryObligation();
+        OcRefreshSafetyRequest onTime = request(List.of(rootMember, onTimeChild),
+                List.of(proofBoundary), List.of(), List.of(chain));
+        OcRefreshSafetyRequest late = request(List.of(rootMember, lateChild),
+                List.of(proofBoundary), List.of(), List.of(chain));
+
+        OcRefreshSafetyResult onTimeResult = solver().solve(onTime, Map.of());
+        OcRefreshSafetyResult lateResult = solver().solve(late, Map.of());
+
+        assertTrue(isSafe(onTimeResult, 0, 1), onTimeResult.toString());
+        assertFalse(isSafe(lateResult, 0, 1),
+                "根节点完成后超过24小时才可加入的链后继不得记为安全: " + lateResult);
     }
 
     @Test
@@ -243,6 +285,19 @@ class OcRefreshSafetySolverTest {
                 OcTimelineObligation.ObligationKind.EXISTING_JOINED, demand, null, null);
     }
 
+    /**
+     * 构造岗位模板缺失的既有义务，用于延展证明窗口并使现状延迟不可证明，
+     * 从而隔离验证动态链后继的24小时首人开动期限本身。
+     *
+     * @return 既有无岗位模板义务
+     */
+    private OcTimelineObligation unprovableBoundaryObligation() {
+        OcTeamDemand demand = new OcTeamDemand(90L, "Boundary", 8, NOW.plusDays(5),
+                null, false, List.of(), Set.of(), Set.of());
+        return new OcTimelineObligation("oc:90",
+                OcTimelineObligation.ObligationKind.EXISTING_JOINED, demand, null, null);
+    }
+
     private OcTimelineObligation plannedEmpty(long ocId, LocalDateTime deadline) {
         OcTeamDemand demand = new OcTeamDemand(ocId, "Normal", 8, null, deadline, false,
                 slotList(1), Set.of(), Set.of());
@@ -253,6 +308,11 @@ class OcRefreshSafetySolverTest {
     private OcMemberCandidate member(long id, String ocName, LocalDateTime availableAt) {
         return new OcMemberCandidate(id, "user" + id, availableAt, false,
                 Map.of(OcMemberCandidate.capabilityKey(8, ocName, "Worker"), 90), Map.of());
+    }
+
+    private OcMemberCandidate childMember(long id, LocalDateTime availableAt) {
+        return new OcMemberCandidate(id, "user" + id, availableAt, false,
+                Map.of(OcMemberCandidate.capabilityKey(9, "Child", "Worker"), 90), Map.of());
     }
 
     private Map<String, OcValueEvidence> evidence(String name) {

@@ -6,6 +6,7 @@ import pn.torn.goldeneye.torn.service.faction.oc.planning.matching.OcRosterMatch
 
 import java.time.Duration;
 import java.time.LocalDateTime;
+import java.time.ZoneOffset;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Set;
@@ -16,7 +17,7 @@ import java.util.Set;
  * 纯内存对象，不访问数据库、HTTP或Redis。
  *
  * @author Bai
- * @version 1.3.0
+ * @version 1.10.0
  * @since 2026.08.15
  */
 final class OcTimelineBranchExpander {
@@ -176,7 +177,7 @@ final class OcTimelineBranchExpander {
         OcTeamDemand template = task.successors().getFirst();
         OcTeamDemand successorDemand = new OcTeamDemand(0L, template.ocName(),
                 template.rank(), null,
-                completionAt.plusDays(OcTimelinePolicy.FIRST_JOIN_EXPIRE_DAYS), true,
+                completionAt.plus(OcTimelinePolicy.NEW_TEAM_START_WINDOW), true,
                 template.slots(), Set.of(), Set.of());
         String successorKey = task.obligation().key() + "->"
                 + task.successors().size() + ":" + template.rank() + ":" + template.ocName();
@@ -226,7 +227,8 @@ final class OcTimelineBranchExpander {
             if (stageBoundary != null && joinAt.isAfter(stageBoundary)) {
                 boolean preExisting = !stageBoundary.isAfter(state.snapshotTime());
                 state.addPause(new OcPauseAssessment(obligation.key(), stageBoundary,
-                        Duration.between(stageBoundary, joinAt), joinAt,
+                        Duration.between(stageBoundary.toInstant(ZoneOffset.UTC),
+                                joinAt.toInstant(ZoneOffset.UTC)), joinAt,
                         preExisting));
                 state.addEvent(new OcTimelineEvent(stageBoundary,
                         OcTimelineEvent.EventType.PAUSE_STARTED, obligation.key()));

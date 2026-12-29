@@ -19,7 +19,7 @@ import static org.junit.jupiter.api.Assertions.*;
  * 有刷新次数时保持既有立即状态行为。</p>
  *
  * @author Bai
- * @version 1.9.2
+ * @version 1.10.0
  * @since 2026.07.17
  */
 @DisplayName("OC刷新指令渲染")
@@ -151,6 +151,57 @@ class OcNewTeamPlanRendererTest {
         assertTrue(pauseIndex > 0, text);
         assertTrue(pauseIndex > text.indexOf("普通池: 刷新1次"), "停转提示应在刷新次数之后: " + text);
         assertTrue(pauseIndex < text.indexOf("完成后重新运行"), "停转提示应在重跑提示之前: " + text);
+    }
+
+    @Test
+    @DisplayName("零刷新输出简短匿名原因行且保持四区块结构与零现在契约")
+    void shouldRenderAnonymousReasonLineForNoRefresh() {
+        String anonymousReason = "当前已有队伍需要等停转，保守模式不建议新开";
+        OcRefreshInstructionPlan plan = new PlanBuilder()
+                .mode(OcPlanMode.CONSERVATIVE)
+                .normal(0)
+                .high(0)
+                .reason(anonymousReason)
+                .nextReplanAt(LocalDateTime.of(2026, 7, 16, 16, 0))
+                .latestReplanAt(LocalDateTime.of(2026, 7, 16, 17, 30))
+                .nextCriticalReleaseAt(null)
+                .build();
+
+        String text = renderer.render(plan);
+
+        assertTrue(text.contains("【刷新指令】\n暂不刷新\n原因: " + anonymousReason),
+                "暂不刷新下一行必须输出匿名简短原因: " + text);
+        assertTrue(text.indexOf("原因: ") > text.indexOf("暂不刷新"));
+        assertTrue(text.indexOf("原因: ") < text.indexOf("【下次刷新时间】"));
+        assertTrue(text.contains("【下次刷新时间】"));
+        assertTrue(text.contains("【当前OC状态】"));
+        assertFalse(text.contains("现在"), "零刷新上下文及原因均不得输出现在: " + text);
+        assertFalse(text.contains("普通池"));
+        assertFalse(text.contains("高阶池"));
+        assertFalse(text.contains("完成后重新运行"));
+        assertFalse(text.contains("Clinical Precision"));
+        assertFalse(text.contains("Stacking the Deck"));
+        assertFalse(text.contains("Worker#"));
+        assertFalse(text.contains("20465"));
+        assertFalse(text.contains("member"));
+    }
+
+    @Test
+    @DisplayName("零刷新原因为空时输出默认简短兜底文案且不含现在")
+    void shouldRenderDefaultReasonWhenReasonBlank() {
+        OcRefreshInstructionPlan plan = new PlanBuilder()
+                .normal(0)
+                .high(0)
+                .reason("   ")
+                .nextReplanAt(SNAPSHOT_TIME)
+                .latestReplanAt(SNAPSHOT_TIME)
+                .nextCriticalReleaseAt(null)
+                .build();
+
+        String text = renderer.render(plan);
+
+        assertTrue(text.contains("暂不刷新\n原因: 空闲达标人手不足，暂不够安全开新队"), text);
+        assertFalse(text.contains("现在"), text);
     }
 
     @Test
@@ -476,9 +527,15 @@ class OcNewTeamPlanRendererTest {
         private Set<OcPlanReasonCodeEnum> planReasonCodes = Set.of();
         private Set<OcRiskFlagEnum> riskFlags = Set.of(OcRiskFlagEnum.ECONOMIC_EVIDENCE_INSUFFICIENT);
         private boolean pauseSelected = true;
+        private String reason = "空闲达标人手不足，暂不够安全开新队";
 
         PlanBuilder mode(OcPlanMode mode) {
             this.mode = mode;
+            return this;
+        }
+
+        PlanBuilder reason(String reason) {
+            this.reason = reason;
             return this;
         }
 
@@ -535,7 +592,7 @@ class OcNewTeamPlanRendererTest {
         OcRefreshInstructionPlan build() {
             return new OcRefreshInstructionPlan(20465L, snapshotTime, mode,
                     Map.of("8:Clinical Precision", 1, "8:Stacking the Deck", 0),
-                    normal, high, true, "内部原因不应出现在群消息",
+                    normal, high, true, reason,
                     OcConfigurationStatusEnum.VALID, OcProofStatusEnum.PROVEN_SAFE,
                     riskFlags, planReasonCodes, nextCriticalReleaseAt, true, pauseSelected,
                     Duration.ofHours(2),

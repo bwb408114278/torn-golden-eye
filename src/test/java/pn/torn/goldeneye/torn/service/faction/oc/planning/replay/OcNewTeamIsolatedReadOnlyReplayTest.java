@@ -4,6 +4,8 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.condition.EnabledIfSystemProperty;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.context.ApplicationContext;
 import org.springframework.data.redis.core.RedisTemplate;
@@ -33,7 +35,7 @@ import static org.junit.jupiter.api.Assertions.*;
  * 默认不创建上下文也不连接数据库，仅在{@code -Doc.replay.enabled=true}时执行。
  *
  * @author Bai
- * @version 1.3.0
+ * @version 1.10.0
  * @since 2026.08.15
  */
 @ExtendWith(SpringExtension.class)
@@ -41,6 +43,8 @@ import static org.junit.jupiter.api.Assertions.*;
 @EnabledIfSystemProperty(named = "oc.replay.enabled", matches = "true")
 @DisplayName("OC新队隔离真实只读回放")
 class OcNewTeamIsolatedReadOnlyReplayTest {
+    private static final Logger LOGGER = LoggerFactory.getLogger(
+            OcNewTeamIsolatedReadOnlyReplayTest.class);
     private static final long NOV_FACTION = 16335L;
     private static final long PN_FACTION = 20465L;
 
@@ -96,7 +100,9 @@ class OcNewTeamIsolatedReadOnlyReplayTest {
                     .filter(name -> name != null && !name.isBlank())
                     .toList();
             for (OcPlanMode mode : OcPlanMode.values()) {
+                long planStartedAt = System.nanoTime();
                 OcRefreshInstructionPlan first = planner.plan(snapshot, mode);
+                long planElapsedMillis = (System.nanoTime() - planStartedAt) / 1_000_000L;
                 OcRefreshInstructionPlan second = planner.plan(snapshot, mode);
                 assertNotNull(first.replanWindow());
                 assertValidReplanWindow(first.replanWindow(), snapshotTime);
@@ -121,6 +127,12 @@ class OcNewTeamIsolatedReadOnlyReplayTest {
                 memberNicknames.forEach(nickname ->
                         assertFalse(rendered.contains(nickname),
                                 "渲染输出必须匿名，不得包含成员昵称"));
+                LOGGER.info("OC新队匿名回放: factionId={}, mode={}, normal={}, high={}, "
+                                + "proofStatus={}, pauseSelected={}, planElapsedMillis={}, "
+                                + "renderElapsedMillis={}, renderedText={}",
+                        factionId, mode, first.normalRefreshCount(), first.highRefreshCount(),
+                        first.proofStatus(), first.pauseSelected(), planElapsedMillis,
+                        renderElapsedMillis(renderer, first), rendered);
             }
             return new ReplayEvidence(ocCountBefore, slotCountBefore, ocUserCountBefore,
                     ocDao.count(), slotDao.count(), ocUserDao.count());
@@ -128,6 +140,13 @@ class OcNewTeamIsolatedReadOnlyReplayTest {
         assertEquals(evidence.ocCountBefore(), evidence.ocCountAfter());
         assertEquals(evidence.slotCountBefore(), evidence.slotCountAfter());
         assertEquals(evidence.ocUserCountBefore(), evidence.ocUserCountAfter());
+    }
+
+    private long renderElapsedMillis(OcNewTeamPlanRenderer renderer,
+                                     OcRefreshInstructionPlan plan) {
+        long startedAt = System.nanoTime();
+        renderer.render(plan);
+        return (System.nanoTime() - startedAt) / 1_000_000L;
     }
 
     private void assertValidReplanWindow(OcReplanWindow window, LocalDateTime snapshotTime) {

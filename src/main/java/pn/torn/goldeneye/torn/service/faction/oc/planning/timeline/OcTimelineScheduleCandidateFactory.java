@@ -7,6 +7,7 @@ import pn.torn.goldeneye.torn.service.faction.oc.planning.matching.OcRosterMatch
 
 import java.time.Duration;
 import java.time.LocalDateTime;
+import java.time.ZoneOffset;
 import java.util.*;
 
 /**
@@ -15,7 +16,7 @@ import java.util.*;
  * 该不可变结果供加入排序和替代生成复用。纯内存对象，不访问数据库、HTTP或Redis。
  *
  * @author Bai
- * @version 1.3.0
+ * @version 1.10.0
  * @since 2026.08.15
  */
 final class OcTimelineScheduleCandidateFactory {
@@ -25,6 +26,44 @@ final class OcTimelineScheduleCandidateFactory {
      * 创建时间线候选方案工厂。
      */
     OcTimelineScheduleCandidateFactory() {
+    }
+
+    /**
+     * 单次模拟内的排程候选缓存。按义务键、允许停转档位与状态全部成员可用时间指纹索引，
+     * 仅挂在单次模拟的搜索进度上，不跨模拟或线程共享，保证确定性与线程安全。
+     */
+    static final class SimulationScheduleCache {
+        private final Map<String, CachedSchedules> entries = new HashMap<>();
+
+        /**
+         * 查询缓存条目。
+         *
+         * @param key 排程指纹键
+         * @return 缓存的排程方案；不存在时为null
+         */
+        private CachedSchedules get(String key) {
+            return entries.get(key);
+        }
+
+        /**
+         * 写入缓存条目。
+         *
+         * @param key       排程指纹键
+         * @param schedules 排程方案与替代上限命中事实
+         */
+        private void put(String key, CachedSchedules schedules) {
+            entries.put(key, schedules);
+        }
+    }
+
+    /**
+     * 缓存条目：不可变候选方案列表与该次计算是否命中替代候选上限。
+     *
+     * @param schedules          候选完整方案列表
+     * @param alternativesCapped 计算时是否命中替代候选上限
+     */
+    private record CachedSchedules(List<StageSchedule> schedules,
+                                   boolean alternativesCapped) {
     }
 
     /**
@@ -58,6 +97,68 @@ final class OcTimelineScheduleCandidateFactory {
                                            Duration allowedPause,
                                            OcRefreshSafetyRequest request,
                                            OcTimelineSimulationResultFactory.SearchProgress progress) {
+        String cacheKey = scheduleCacheKey(state, obligation, allowedPause, request);
+        CachedSchedules cached = progress.scheduleCache.get(cacheKey);
+        if (cached != null) {
+            if (cached.alternativesCapped()) {
+                progress.matchAlternativesCapped = true;
+            }
+            return cached.schedules();
+        }
+        boolean cappedBefore = progress.matchAlternativesCapped;
+        List<StageSchedule> schedules = computeSchedules(state, obligation, allowedPause,
+                request, progress);
+        boolean cappedOnMiss = progress.matchAlternativesCapped && !cappedBefore;
+        progress.scheduleCache.put(cacheKey, new CachedSchedules(schedules, cappedOnMiss));
+        return schedules;
+    }
+
+    /**
+     * 构造状态可用时间指纹缓存键：义务类别、首人期限与岗位需求的调度相关字段、
+     * 允许停转档位与全部成员可用时间逐一拼接。不包含实例序号键，使同一模拟内
+     * 相同模板的不同具体义务实例在相同占用状态下可复用排程结果；也不依赖聚合指标，
+     * 避免不同占用状态错误命中。
+     *
+     * @param state        当前时间线状态
+     * @param obligation   待排程义务
+     * @param allowedPause 当前允许停转档位
+     * @param request      求解请求
+     * @return 确定性缓存键
+     */
+    private String scheduleCacheKey(OcTimelineState state, OcTimelineObligation obligation,
+                                    Duration allowedPause, OcRefreshSafetyRequest request) {
+        OcTeamDemand demand = obligation.demand();
+        StringBuilder builder = new StringBuilder();
+        builder.append(obligation.kind()).append('|')
+                .append(obligation.firstJoinDeadline()).append('|')
+                .append(demand.rank()).append('|').append(demand.ocName()).append('|')
+                .append(demand.readyAt()).append('|').append(demand.expiresAt()).append('|')
+                .append(demand.chain()).append('|').append(demand.slots()).append('|')
+                .append(demand.fixedSlotCodes().stream().sorted().toList()).append('|')
+                .append(demand.fixedMemberIds().stream().sorted().toList()).append('|')
+                .append(allowedPause.toNanos()).append('|');
+        for (OcMemberCandidate member : request.members()) {
+            builder.append(member.userId()).append('=')
+                    .append(state.availableAt(member.userId())).append(';');
+        }
+        return builder.toString();
+    }
+
+    /**
+     * 计算当前义务的候选完整方案；基础匹配只执行一次，替代候选按预算有界生成。
+     *
+     * @param state        当前时间线状态
+     * @param obligation   待排程义务
+     * @param allowedPause 单次主动新增停转上限
+     * @param request      求解请求
+     * @param progress     搜索进度与预算命中标记
+     * @return 不可变去重候选方案列表
+     */
+    private List<StageSchedule> computeSchedules(OcTimelineState state,
+                                                 OcTimelineObligation obligation,
+                                                 Duration allowedPause,
+                                                 OcRefreshSafetyRequest request,
+                                                 OcTimelineSimulationResultFactory.SearchProgress progress) {
         List<OcMemberCandidate> stateMembers = stateCandidates(state, request);
         Duration effectivePause = switch (obligation.kind()) {
             case COMMITTED_CHAIN_SUCCESSOR -> Duration.ZERO;
@@ -366,7 +467,7 @@ final class OcTimelineScheduleCandidateFactory {
         if (!joinAt.isAfter(stageBoundary)) {
             return true;
         }
-        Duration pause = Duration.between(stageBoundary, joinAt);
+        Duration pause = Duration.between(stageBoundary.toInstant(ZoneOffset.UTC), joinAt.toInstant(ZoneOffset.UTC));
         return !stageBoundary.isAfter(state.snapshotTime())
                 || pause.compareTo(effectivePause) <= 0;
     }
