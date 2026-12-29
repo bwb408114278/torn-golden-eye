@@ -1,10 +1,13 @@
 package pn.torn.goldeneye.torn.service.stocks.alert.market;
 
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;
+import pn.torn.goldeneye.utils.DateTimeUtils;
 
+import java.time.Clock;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
-import java.time.ZoneId;
+import java.util.Objects;
 
 /**
  * 股票市场时间组件 - 统一管理Asia/Shanghai时区的业务时间计算
@@ -14,16 +17,33 @@ import java.time.ZoneId;
  * 测试中可注入固定时间。
  *
  * @author Bai
- * @version 1.6.1
+ * @version 1.10.0
  * @since 2026.07.26
  */
 @Component
 public class StockMarketClock {
 
     /**
-     * 产品时区
+     * 全局业务时钟
      */
-    private static final ZoneId ZONE_ID = ZoneId.of("Asia/Shanghai");
+    private final Clock clock;
+
+    /**
+     * 使用无参构造器创建东八区系统时钟。
+     */
+    public StockMarketClock() {
+        this(Clock.system(DateTimeUtils.DEFAULT_ZONE));
+    }
+
+    /**
+     * 使用指定时钟创建业务时间组件。
+     *
+     * @param clock 业务时钟，测试时可注入固定时间
+     */
+    @Autowired
+    public StockMarketClock(Clock clock) {
+        this.clock = Objects.requireNonNull(clock, "clock");
+    }
 
     /**
      * 获取当前业务时间
@@ -31,7 +51,7 @@ public class StockMarketClock {
      * @return Asia/Shanghai时区的当前时间
      */
     public LocalDateTime now() {
-        return LocalDateTime.now(ZONE_ID);
+        return LocalDateTime.now(clock);
     }
 
     /**
@@ -40,7 +60,7 @@ public class StockMarketClock {
      * @return Asia/Shanghai时区的当前日期
      */
     public LocalDate today() {
-        return LocalDate.now(ZONE_ID);
+        return LocalDate.now(clock);
     }
 
     /**

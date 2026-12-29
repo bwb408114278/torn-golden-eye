@@ -3,7 +3,7 @@ package pn.torn.goldeneye.torn.service.data;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.scheduling.concurrent.ThreadPoolTaskExecutor;
-import org.springframework.stereotype.Component;
+import org.springframework.stereotype.Service;
 import org.springframework.util.CollectionUtils;
 import org.springframework.util.StringUtils;
 import pn.torn.goldeneye.base.exception.BizException;
@@ -23,15 +23,15 @@ import java.util.concurrent.CompletionException;
  * 攻击日志逻辑类
  *
  * @author Bai
- * @version 1.3.8
+ * @version 1.10.0
  * @since 2025.12.18
  */
 @Slf4j
-@Component
+@Service
 @RequiredArgsConstructor
 public class TornAttackLogService {
     private static final int SAVE_BATCH_SIZE = 1000;
-    private static final int LOG_ID_BATCH_SIZE = 100;
+    private static final int LOG_ID_BATCH_SIZE = 10;
     private static final int PAGE_LIMIT = 100;
 
     private final ThreadPoolTaskExecutor virtualThreadExecutor;

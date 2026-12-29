@@ -12,7 +12,7 @@ import java.util.concurrent.TimeUnit;
  * 时间工具类
  *
  * @author Bai
- * @version 1.9.9
+ * @version 1.10.0
  * @since 2025.07.29
  */
 @NoArgsConstructor(access = AccessLevel.NONE)
@@ -36,6 +36,37 @@ public class DateTimeUtils {
         DATE_TIME_FORMATTER = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss");
         TIME_FORMATTER = DateTimeFormatter.ofPattern("HH:mm:ss");
         YEAR_MONTH_FORMATTER = DateTimeFormatter.ofPattern("yyyy-MM");
+    }
+
+    /**
+     * 获取东八区业务时区的当前日期时间。
+     *
+     * @return 东八区当前日期时间
+     */
+    public static LocalDateTime nowDateTime() {
+        return LocalDateTime.now(DEFAULT_ZONE);
+    }
+
+    /**
+     * 获取东八区业务时区的当前日期。
+     *
+     * @return 东八区当前日期
+     */
+    public static LocalDate nowDate() {
+        return LocalDate.now(DEFAULT_ZONE);
+    }
+
+    /**
+     * 计算两个东八区业务时间之间的毫秒差。
+     *
+     * @param start 起始时间
+     * @param end   结束时间
+     * @return 结束时间减去起始时间的毫秒数，end早于start时返回负数
+     */
+    public static long betweenMillis(LocalDateTime start, LocalDateTime end) {
+        ZonedDateTime startZoned = start.atZone(DEFAULT_ZONE);
+        ZonedDateTime endZoned = end.atZone(DEFAULT_ZONE);
+        return Duration.between(startZoned, endZoned).toMillis();
     }
 
     /**
@@ -133,7 +164,7 @@ public class DateTimeUtils {
      * 获取Torn的当前日期
      */
     public static LocalDate getTornLocalDate() {
-        LocalDateTime result = LocalDateTime.now(DEFAULT_ZONE);
+        LocalDateTime result = nowDateTime();
         LocalTime tornDaySwitch = LocalTime.MIDNIGHT.plusHours(TORN_DAY_OFFSET_HOURS);
         boolean isTornOldDay = result.toLocalTime().isAfter(LocalTime.MIDNIGHT)
                 && result.toLocalTime().isBefore(tornDaySwitch);

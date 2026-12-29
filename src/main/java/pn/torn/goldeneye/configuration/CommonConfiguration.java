@@ -13,18 +13,21 @@ import pn.torn.goldeneye.base.larksuite.LarkSuiteApi;
 import pn.torn.goldeneye.base.torn.TornApi;
 import pn.torn.goldeneye.configuration.property.ProjectProperty;
 import pn.torn.goldeneye.configuration.property.larksuite.LarkSuiteProperty;
+import pn.torn.goldeneye.configuration.ratelimit.TornApiRateLimiter;
 import pn.torn.goldeneye.constants.bot.BotConstants;
 import pn.torn.goldeneye.constants.torn.TornConstants;
 import pn.torn.goldeneye.torn.manager.setting.TornSettingFactionManager;
 import pn.torn.goldeneye.torn.manager.torn.TornApiKeySecurityNoticeManager;
+import pn.torn.goldeneye.utils.DateTimeUtils;
 
+import java.time.Clock;
 import java.time.Duration;
 
 /**
  * 通用配置类
  *
  * @author Bai
- * @version 1.9.10
+ * @version 1.10.0
  * @since 2025.07.10
  */
 @Configuration
@@ -54,9 +57,11 @@ public class CommonConfiguration {
 
     @Bean
     public TornApi buildTornApi(TornApiKeySecurityNoticeManager apiKeySecurityNoticeManager,
+                                TornApiRateLimiter rateLimiter,
                                 @Qualifier("tornHttpRequestFactory")
                                 ClientHttpRequestFactory tornHttpRequestFactory) {
-        return new TornApiImpl(this.apiKeyConfig, apiKeySecurityNoticeManager, tornHttpRequestFactory);
+        return new TornApiImpl(this.apiKeyConfig, apiKeySecurityNoticeManager, tornHttpRequestFactory,
+                Thread::sleep, rateLimiter);
     }
 
     /**
@@ -97,6 +102,18 @@ public class CommonConfiguration {
     @Bean
     public LarkSuiteApi buildLarkSuiteApi() {
         return new LarkSuiteApiImpl(projectProperty, larkSuiteProperty);
+    }
+
+    /**
+     * 构建全局默认业务时钟，固定使用东八区（Asia/Shanghai）。
+     * <p>
+     * 业务时间统一从该时钟获取，单元测试可通过 {@code Clock.fixed(...)} 替换以固定当前时间。
+     *
+     * @return 东八区系统时钟
+     */
+    @Bean
+    public Clock systemClock() {
+        return Clock.system(DateTimeUtils.DEFAULT_ZONE);
     }
 
     @Bean

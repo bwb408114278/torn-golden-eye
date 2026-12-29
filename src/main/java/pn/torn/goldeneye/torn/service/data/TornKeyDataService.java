@@ -27,18 +27,21 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionException;
+import java.util.concurrent.Semaphore;
 
 /**
  * Torn基础数据逻辑层
  *
  * @author Bai
- * @version 0.4.0
+ * @version 1.10.0
  * @since 2025.09.10
  */
 @Service
 @RequiredArgsConstructor
 @Order(InitOrderConstants.TORN_KEY)
 public class TornKeyDataService {
+    private static final int KEY_SYNC_CONCURRENCY = 6;
+
     private final DynamicTaskService taskService;
     private final ThreadPoolTaskExecutor virtualThreadExecutor;
     private final TornApiKeyConfig apiKeyConfig;
@@ -56,7 +59,7 @@ public class TornKeyDataService {
         String value = settingDao.querySettingValue(SettingConstants.KEY_KEY_DATA_LOAD);
         LocalDateTime from = DateTimeUtils.convertToDate(value).atTime(8, 0, 0);
 
-        if (LocalDateTime.now().minusDays(1).isAfter(from)) {
+        if (DateTimeUtils.nowDateTime().minusDays(1).isAfter(from)) {
             spiderUserData();
         } else {
             addScheduleTask(from.plusDays(1));
@@ -70,12 +73,12 @@ public class TornKeyDataService {
         try {
             spiderKey();
 
-            LocalDate to = LocalDate.now();
+            LocalDate to = DateTimeUtils.nowDate();
             settingDao.updateSetting(SettingConstants.KEY_KEY_DATA_LOAD, DateTimeUtils.convertToString(to));
             addScheduleTask(to.plusDays(1).atTime(8, 1, 0));
         } catch (Exception e) {
             // 失败2分钟后重试
-            addScheduleTask(LocalDateTime.now().plusMinutes(2));
+            addScheduleTask(DateTimeUtils.nowDateTime().plusMinutes(2));
         }
     }
 
@@ -85,9 +88,11 @@ public class TornKeyDataService {
     public void spiderKey() {
         try {
             List<TornApiKeyDO> keyList = keyDao.list();
+            Semaphore permits = new Semaphore(KEY_SYNC_CONCURRENCY);
             List<CompletableFuture<Void>> futureList = new ArrayList<>();
             for (TornApiKeyDO key : keyList) {
-                futureList.add(CompletableFuture.runAsync(() -> updateKeyByRequest(key), virtualThreadExecutor));
+                futureList.add(CompletableFuture.runAsync(
+                        () -> updateKeyWithPermit(permits, key), virtualThreadExecutor));
             }
 
             CompletableFuture.allOf(futureList.toArray(new CompletableFuture[0])).join();
@@ -95,6 +100,23 @@ public class TornKeyDataService {
             apiKeyConfig.reloadKeyData();
         } catch (CompletionException e) {
             throw new BizException("同步Key时出错", e.getCause());
+        }
+    }
+
+    /**
+     * 受小并发闸门约束执行单Key同步，避免大量虚拟线程同时压入限流等待队列。
+     */
+    private void updateKeyWithPermit(Semaphore permits, TornApiKeyDO key) {
+        try {
+            permits.acquire();
+            try {
+                updateKeyByRequest(key);
+            } finally {
+                permits.release();
+            }
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            throw new BizException("等待Key同步并发许可时被中断", e);
         }
     }
 

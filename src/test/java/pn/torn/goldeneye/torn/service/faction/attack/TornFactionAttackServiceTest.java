@@ -15,6 +15,7 @@ import pn.torn.goldeneye.torn.model.faction.attack.TornFactionAttackUserVO;
 import pn.torn.goldeneye.torn.model.faction.attack.TornFactionAttackVO;
 import pn.torn.goldeneye.torn.service.data.TornAttackLogService;
 import pn.torn.goldeneye.torn.service.user.TornUserStateService;
+import pn.torn.goldeneye.utils.JsonUtils;
 
 import java.time.LocalDateTime;
 import java.util.*;
@@ -30,7 +31,7 @@ import static org.mockito.Mockito.mock;
  * 帮派攻击记录解析测试。
  *
  * @author Bai
- * @version 1.3.8
+ * @version 1.10.0
  * @since 2026.08.21
  */
 @ExtendWith(MockitoExtension.class)
@@ -38,6 +39,18 @@ import static org.mockito.Mockito.mock;
 class TornFactionAttackServiceTest {
 
     private static final long DEFENDER_ID = 1513571L;
+
+    /**
+     * 攻击响应报文模板, 顶层chain字段与Torn API v2返回结构一致
+     */
+    private static final String ATTACK_JSON_TEMPLATE = """
+            {"attacks":[{"id":460004,"code":"3762529d","started":1767225600,"ended":1767225660,
+            "attacker":{"id":4174070,"name":"ZerionDz0","faction":{"id":1000,"name":"Attacker Faction"}},
+            "defender":{"id":1513571,"name":"rwDefender","faction":{"id":2000,"name":"Defender Faction"}},
+            "result":"Attacked","respect_gain":1.5,"respect_loss":0.5,"chain": %s,
+            "is_interrupted":false,"is_stealthed":false,"is_raid":false,"is_ranked_war":false,
+            "modifiers":{"fair_fight":1.0,"war":1.0,"retaliation":1.0,"group":1.0,
+            "overseas":1.0,"chain":1.0,"warlord":1.0}}]}""";
 
     @Mock
     private TornApi tornApi;
@@ -84,6 +97,34 @@ class TornFactionAttackServiceTest {
         assertTrue(logIdSet.isEmpty(), "null或空白Code不得进入logIdSet");
         assertEquals(2, attackList.size(), "新攻击仍正常解析为DO");
         assertEquals("rwDefender", userNameMap.get(DEFENDER_ID), "新攻击的攻守昵称仍必须写入userNameMap");
+    }
+
+    @Test
+    @DisplayName("chain为null时兜底为0")
+    void parseAttackList_nullChain_fallbackToZero() {
+        stubExistingIds(List.of());
+        TornFactionAttackRespVO resp = JsonUtils.jsonToObj(ATTACK_JSON_TEMPLATE.formatted("null"),
+                TornFactionAttackRespVO.class);
+
+        List<TornFactionAttackDO> attackList = buildService().parseAttackList(LocalDateTime.now(), resp,
+                Map.of(), new HashSet<>(), new HashMap<>(), Map.of());
+
+        assertEquals(1, attackList.size(), "新攻击应解析为DO");
+        assertEquals(0, attackList.getFirst().getChain(), "无chain时兜底为0, 避免写入NOT NULL的chain列失败");
+    }
+
+    @Test
+    @DisplayName("chain为正整数时原样保留")
+    void parseAttackList_positiveChain_preserved() {
+        stubExistingIds(List.of());
+        TornFactionAttackRespVO resp = JsonUtils.jsonToObj(ATTACK_JSON_TEMPLATE.formatted("25"),
+                TornFactionAttackRespVO.class);
+
+        List<TornFactionAttackDO> attackList = buildService().parseAttackList(LocalDateTime.now(), resp,
+                Map.of(), new HashSet<>(), new HashMap<>(), Map.of());
+
+        assertEquals(1, attackList.size(), "新攻击应解析为DO");
+        assertEquals(25, attackList.getFirst().getChain(), "正整数chain应原样保留");
     }
 
     private TornFactionAttackService buildService() {

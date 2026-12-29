@@ -3,6 +3,7 @@ package pn.torn.goldeneye.configuration;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.context.annotation.Configuration;
+import pn.torn.goldeneye.configuration.ratelimit.TornApiRateLimiter;
 import pn.torn.goldeneye.repository.dao.setting.TornApiKeyDAO;
 import pn.torn.goldeneye.repository.model.setting.TornApiKeyDO;
 
@@ -15,7 +16,7 @@ import java.util.concurrent.locks.ReentrantReadWriteLock;
  * Torn Api Key配置类
  *
  * @author Bai
- * @version 1.3.5
+ * @version 1.10.0
  * @since 2025.08.21
  */
 @Slf4j
@@ -23,6 +24,7 @@ import java.util.concurrent.locks.ReentrantReadWriteLock;
 @RequiredArgsConstructor
 public class TornApiKeyConfig {
     private final TornApiKeyDAO keyDao;
+    private final TornApiRateLimiter rateLimiter;
     private final ReadWriteLock lock = new ReentrantReadWriteLock();
     /**
      * 存储所有API Key的映射（Key ID -> Key对象）
@@ -305,7 +307,8 @@ public class TornApiKeyConfig {
      */
     private TornApiKeyDO selectLeastUsedKey(List<KeyCandidate> candidates) {
         List<KeyCandidate> sorted = candidates.stream()
-                .sorted(Comparator.comparingInt(KeyCandidate::useCountSnapshot)
+                .sorted(Comparator.comparingInt((KeyCandidate candidate) -> candidate.rateAvailable() ? 0 : 1)
+                        .thenComparingInt(KeyCandidate::useCountSnapshot)
                         .thenComparingLong(KeyCandidate::keyId))
                 .toList();
         for (KeyCandidate candidate : sorted) {
@@ -323,7 +326,9 @@ public class TornApiKeyConfig {
      * @return 候选快照, 排序期间不受并发计数修改影响
      */
     private KeyCandidate toCandidate(TornApiKeyDO key) {
-        return new KeyCandidate(key, key.getUseCount(), key.getId());
+        boolean rateAvailable = rateLimiter == null || rateLimiter.isKeyAvailable(
+                TornApiRateLimiter.resolveKeyIdentifier(key.getUserId(), key.getId(), key.getApiKey()));
+        return new KeyCandidate(key, key.getUseCount(), key.getId(), rateAvailable);
     }
 
     /**
@@ -332,7 +337,8 @@ public class TornApiKeyConfig {
      * @param key              原Key对象
      * @param useCountSnapshot 构建快照时的使用次数
      * @param keyId            Key ID
+     * @param rateAvailable    是否未达单Key滑动窗口上限
      */
-    private record KeyCandidate(TornApiKeyDO key, int useCountSnapshot, long keyId) {
+    private record KeyCandidate(TornApiKeyDO key, int useCountSnapshot, long keyId, boolean rateAvailable) {
     }
 }
