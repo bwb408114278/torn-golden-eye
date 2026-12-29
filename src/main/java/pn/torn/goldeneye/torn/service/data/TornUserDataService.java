@@ -42,13 +42,14 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.Semaphore;
 import java.util.concurrent.atomic.AtomicBoolean;
 
 /**
  * Torn 用户数据逻辑层。
  *
  * @author Bai
- * @version 1.4.7
+ * @version 1.10.0
  * @since 2025.08.20
  */
 @Service
@@ -61,6 +62,7 @@ public class TornUserDataService {
     private static final long RETRY_MINUTES = 5L;
     private static final String TASK_ID = "user-data-reload";
     private static final String RECOVERY_TASK_NAME = "user-data-recovery";
+    private static final int BS_COLLECT_CONCURRENCY = 6;
 
     private final DynamicTaskService taskService;
     private final ThreadPoolTaskExecutor virtualThreadExecutor;
@@ -198,9 +200,11 @@ public class TornUserDataService {
             Map<Long, TornApiKeyDO> missingKeys = keyList.stream()
                     .filter(key -> !containsUser(existingSnapshots, key.getUserId(), recordDate))
                     .collect(java.util.stream.Collectors.toMap(TornApiKeyDO::getUserId, key -> key, (left, right) -> left));
+            Semaphore permits = new Semaphore(BS_COLLECT_CONCURRENCY);
             List<CompletableFuture<Void>> futures = missingKeys.values().stream()
                     .map(key -> CompletableFuture.runAsync(
-                            () -> collectUserBsSnapshot(key, recordDate, existingSnapshots, trigger), virtualThreadExecutor))
+                            () -> collectUserBsSnapshotWithPermit(permits, key, recordDate, existingSnapshots, trigger),
+                            virtualThreadExecutor))
                     .toList();
             CompletableFuture.allOf(futures.toArray(new CompletableFuture[0])).join();
 
@@ -290,6 +294,30 @@ public class TornUserDataService {
     private boolean containsUser(List<TornUserBsSnapshotDO> snapshots, Long userId, LocalDate recordDate) {
         return snapshots.stream().anyMatch(snapshot -> userId.equals(snapshot.getUserId())
                 && recordDate.equals(snapshot.getRecordDate()));
+    }
+
+    /**
+     * 受小并发闸门约束采集单个用户的 BS 快照，避免大量虚拟线程同时压入限流等待队列。
+     *
+     * @param permits      并发许可闸门
+     * @param key          用户 API Key
+     * @param recordDate   业务日期
+     * @param snapshotList 当前批次已存在的快照列表
+     * @param trigger      任务触发来源
+     */
+    private void collectUserBsSnapshotWithPermit(Semaphore permits, TornApiKeyDO key, LocalDate recordDate,
+                                                 List<TornUserBsSnapshotDO> snapshotList, Trigger trigger) {
+        try {
+            permits.acquire();
+            try {
+                collectUserBsSnapshot(key, recordDate, snapshotList, trigger);
+            } finally {
+                permits.release();
+            }
+        } catch (InterruptedException exception) {
+            Thread.currentThread().interrupt();
+            log.warn("等待BS采集并发许可时被中断, trigger={}, userId={}", trigger, key.getUserId());
+        }
     }
 
     /**

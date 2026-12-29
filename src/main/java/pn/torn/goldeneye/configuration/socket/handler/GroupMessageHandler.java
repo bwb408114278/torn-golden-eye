@@ -4,6 +4,7 @@ import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Component;
 import org.springframework.util.StringUtils;
 import pn.torn.goldeneye.base.exception.BizException;
+import pn.torn.goldeneye.configuration.ratelimit.TornApiPriorityContext;
 import pn.torn.goldeneye.configuration.socket.service.BotReplyService;
 import pn.torn.goldeneye.configuration.socket.service.GroupPermissionService;
 import pn.torn.goldeneye.napcat.receive.msg.QqRecMsg;
@@ -21,7 +22,7 @@ import java.util.List;
  * 群聊消息处理器
  *
  * @author Bai
- * @version 1.4.0
+ * @version 1.10.0
  * @since 2026.05.20
  */
 @Component
@@ -114,11 +115,13 @@ public class GroupMessageHandler extends BaseMessageHandler {
                                                         String[] msgArray,
                                                         String atMarker,
                                                         BaseGroupMsgStrategy strategy) {
-        try {
-            String param = resolveParam(msgArray, atMarker, strategy);
-            return strategy.handle(msg.getGroupId(), msg.getSender(), param);
-        } catch (BizException e) {
-            return strategy.buildTextMsg(e.getMsg());
-        }
+        return TornApiPriorityContext.supplyWithHighPriority(() -> {
+            try {
+                String param = resolveParam(msgArray, atMarker, strategy);
+                return strategy.handle(msg.getGroupId(), msg.getSender(), param);
+            } catch (BizException e) {
+                return strategy.buildTextMsg(e.getMsg());
+            }
+        });
     }
 }

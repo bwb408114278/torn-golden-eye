@@ -10,7 +10,7 @@ import java.util.List;
  * Torn常量
  *
  * @author Bai
- * @version 1.9.3
+ * @version 1.10.0
  * @since 2025.07.22
  */
 @NoArgsConstructor(access = AccessLevel.NONE)
@@ -24,6 +24,7 @@ public class TornConstants {
      * 基础路径
      */
     public static final String BASE_URL_V2 = "https://api.torn.com/v2";
+
     // ====================HTTP治理相关====================
     // 一次逻辑请求的最坏耗时必须小于股票分钟采集周期(60s): 25s预算 + 12s在途尝试 = 37s
     /**
@@ -50,6 +51,46 @@ public class TornConstants {
      * 重试前的退避时长（毫秒）
      */
     public static final long HTTP_RETRY_BACKOFF_MS = 200L;
+    /**
+     * 要求Torn API返回真实HTTP状态码的请求头
+     */
+    public static final String HTTP_HEADER_X_HTTP_STATUS_CODES = "X-Http-Status-Codes";
+    /**
+     * 要求Torn API返回真实HTTP状态码的请求头取值
+     */
+    public static final String HTTP_HEADER_X_HTTP_STATUS_CODES_VALUE = "true";
+    /**
+     * 限流响应头：建议重试等待时长（秒）
+     */
+    public static final String HTTP_HEADER_RETRY_AFTER = "Retry-After";
+    /**
+     * 触发限流且无Retry-After响应头时的默认退避时长（毫秒）
+     */
+    public static final long HTTP_RATE_LIMIT_BACKOFF_MS = 1_000L;
+    /**
+     * Torn API 限流滑动窗口时长（毫秒）
+     */
+    public static final long API_RATE_LIMIT_WINDOW_MS = 60_000L;
+    /**
+     * IP 级滑动窗口总安全上限（次/窗口），低于官方 1000/IP/60s
+     */
+    public static final int API_RATE_LIMIT_IP_MAX = 850;
+    /**
+     * 普通优先级可用的 IP 级配额（次/窗口），剩余配额预留给高优先级
+     */
+    public static final int API_RATE_LIMIT_IP_NORMAL_MAX = 800;
+    /**
+     * 单 Key 级滑动窗口安全上限（次/窗口），低于官方 100/USER/60s
+     */
+    public static final int API_RATE_LIMIT_KEY_MAX = 80;
+    /**
+     * 触发限流后判定为本机 IP 高压的使用量阈值
+     */
+    public static final int API_RATE_LIMIT_IP_NOTICE_THRESHOLD = 750;
+    /**
+     * 触发限流后判定为本机单 Key 高压的使用量阈值
+     */
+    public static final int API_RATE_LIMIT_KEY_NOTICE_THRESHOLD = 75;
     /**
      * PN帮派ID
      */

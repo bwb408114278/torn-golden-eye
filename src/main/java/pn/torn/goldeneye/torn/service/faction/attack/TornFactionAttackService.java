@@ -28,7 +28,7 @@ import java.util.concurrent.TimeUnit;
  * 帮派攻击记录逻辑类
  *
  * @author Bai
- * @version 1.3.8
+ * @version 1.10.0
  * @since 2025.12.18
  */
 @Slf4j
@@ -170,7 +170,7 @@ public class TornFactionAttackService {
         data.setAttackLogId(attack.getCode());
         data.setRespectGain(attack.getRespectGain());
         data.setRespectLoss(attack.getRespectLoss());
-        data.setChain(attack.getChain());
+        data.setChain(Objects.requireNonNullElse(attack.getChain(), 0));
         data.setIsInterrupted(attack.getIsInterrupted());
         data.setIsStealth(attack.getIsStealth());
         data.setIsRaid(attack.getIsRaid());
