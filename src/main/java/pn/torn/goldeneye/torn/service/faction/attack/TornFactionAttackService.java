@@ -63,7 +63,8 @@ public class TornFactionAttackService {
                 break;
             }
 
-            attackList = parseAttackList(LocalDateTime.now(), resp, userMap, logIdSet, userNameMap, eloMap);
+            attackList = parseAttackList(DateTimeUtils.nowDateTime(),
+                    resp, userMap, logIdSet, userNameMap, eloMap);
             if (!CollectionUtils.isEmpty(attackList)) {
                 attackDao.saveBatch(attackList);
             }

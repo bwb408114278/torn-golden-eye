@@ -505,10 +505,11 @@ class TornApiImpl implements TornApi {
      *
      * @param headers   响应头
      * @param maxMillis 允许的最大退避时长（剩余预算）
-     * @return 退避毫秒数，不超过 maxMillis
+     * @return 退避毫秒数，位于 [0, max(0, maxMillis)] 区间
      */
     private long parseRetryAfterMillis(HttpHeaders headers, long maxMillis) {
-        long fallback = Math.clamp(TornConstants.HTTP_RATE_LIMIT_BACKOFF_MS, 0L, maxMillis);
+        long boundedMax = Math.max(0L, maxMillis);
+        long fallback = Math.min(TornConstants.HTTP_RATE_LIMIT_BACKOFF_MS, boundedMax);
         if (headers == null) {
             return fallback;
         }
@@ -526,9 +527,9 @@ class TornApiImpl implements TornApi {
             return fallback;
         }
         if (seconds > Long.MAX_VALUE / 1000L) {
-            return maxMillis;
+            return boundedMax;
         }
-        return Math.clamp(seconds * 1000L, 0L, maxMillis);
+        return Math.min(seconds * 1000L, boundedMax);
     }
 
     /**

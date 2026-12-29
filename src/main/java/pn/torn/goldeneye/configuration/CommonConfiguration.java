@@ -18,7 +18,9 @@ import pn.torn.goldeneye.constants.bot.BotConstants;
 import pn.torn.goldeneye.constants.torn.TornConstants;
 import pn.torn.goldeneye.torn.manager.setting.TornSettingFactionManager;
 import pn.torn.goldeneye.torn.manager.torn.TornApiKeySecurityNoticeManager;
+import pn.torn.goldeneye.utils.DateTimeUtils;
 
+import java.time.Clock;
 import java.time.Duration;
 
 /**
@@ -100,6 +102,18 @@ public class CommonConfiguration {
     @Bean
     public LarkSuiteApi buildLarkSuiteApi() {
         return new LarkSuiteApiImpl(projectProperty, larkSuiteProperty);
+    }
+
+    /**
+     * 构建全局默认业务时钟，固定使用东八区（Asia/Shanghai）。
+     * <p>
+     * 业务时间统一从该时钟获取，单元测试可通过 {@code Clock.fixed(...)} 替换以固定当前时间。
+     *
+     * @return 东八区系统时钟
+     */
+    @Bean
+    public Clock systemClock() {
+        return Clock.system(DateTimeUtils.DEFAULT_ZONE);
     }
 
     @Bean

@@ -432,7 +432,7 @@ public class TornUserDataService {
     }
 
     LocalDateTime now() {
-        return LocalDateTime.now();
+        return DateTimeUtils.nowDateTime();
     }
 
     /**
@@ -442,7 +442,7 @@ public class TornUserDataService {
      * @return 已经过的毫秒数
      */
     private long elapsedMillis(LocalDateTime startedAt) {
-        return Math.max(0L, java.time.Duration.between(startedAt, now()).toMillis());
+        return Math.max(0L, DateTimeUtils.betweenMillis(startedAt, now()));
     }
 
     private enum Trigger {
