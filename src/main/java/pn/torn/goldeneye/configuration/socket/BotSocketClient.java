@@ -33,7 +33,7 @@ import java.util.concurrent.atomic.AtomicReference;
  * 机器人Socket客户端
  *
  * @author Bai
- * @version 1.1.3
+ * @version 1.10.0
  * @since 2026.05.20
  */
 @Slf4j
@@ -77,19 +77,27 @@ public class BotSocketClient {
 
     private final AtomicReference<Session> sessionRef = new AtomicReference<>();
 
+    /**
+     * 初始化连接并启动心跳监控。
+     */
     @PostConstruct
     public void init() {
         connect();
         startConnectionMonitor();
     }
 
+    /**
+     * 处理发送消息事件。
+     *
+     * @param event 发送消息事件
+     */
     @EventListener
     public void handleSendMessageEvent(BotSendMessageEvent event) {
         sendMessage(event.getParam());
     }
 
     /**
-     * 连接服务器
+     * 连接服务器。
      */
     @SuppressWarnings("resource")
     public synchronized void connect() {
@@ -135,7 +143,9 @@ public class BotSocketClient {
     }
 
     /**
-     * 发送消息
+     * 发送消息。
+     *
+     * @param param Socket请求参数
      */
     public void sendMessage(BotSocketReqParam param) {
         Session currentSession = sessionRef.get();
@@ -161,12 +171,14 @@ public class BotSocketClient {
             Thread.currentThread().interrupt();
         } catch (Exception e) {
             log.error("消息发送失败", e);
-            scheduleReconnect();
+            handleDisconnect("消息发送失败，关闭旧连接并准备重连");
         }
     }
 
     /**
-     * 处理收到的原始消息
+     * 处理收到的原始消息。
+     *
+     * @param rawMessage 原始消息文本
      */
     private void handleIncomingMessage(String rawMessage) {
         lastHeartbeatTime.set(System.currentTimeMillis());
@@ -198,7 +210,10 @@ public class BotSocketClient {
     }
 
     /**
-     * 是否为服务端心跳
+     * 是否为服务端心跳。
+     *
+     * @param message 原始消息文本
+     * @return true表示是服务端心跳消息
      */
     private boolean isServerHeartbeat(String message) {
         return message != null && message.contains("\"meta_event_type\":\"heartbeat\"");
@@ -213,16 +228,19 @@ public class BotSocketClient {
     }
 
     /**
-     * 处理断连
+     * 处理断连，关闭旧连接、标记未连接并安排重连。
+     *
+     * @param message 断连日志信息
      */
     private void handleDisconnect(String message) {
         isConnected.set(false);
+        resetConnectionState();
         log.info(message);
         scheduleReconnect();
     }
 
     /**
-     * 重置连接状态
+     * 重置连接状态。
      */
     private void resetConnectionState() {
         Session currentSession = sessionRef.getAndSet(null);
@@ -236,27 +254,32 @@ public class BotSocketClient {
     }
 
     /**
-     * 心跳检测
+     * 启动心跳检测定时任务。
      */
     private void startConnectionMonitor() {
-        connectionMonitor.scheduleAtFixedRate(() -> {
-            if (!isConnected.get()) {
-                return;
-            }
-
-            long currentTime = System.currentTimeMillis();
-            long lastActive = lastHeartbeatTime.get();
-            Duration timeSinceLastHeartbeat = Duration.ofMillis(currentTime - lastActive);
-
-            if (timeSinceLastHeartbeat.compareTo(SERVER_HEARTBEAT_TIMEOUT) > 0) {
-                log.error("心跳丢失: 超过{}秒未收到心跳信号", timeSinceLastHeartbeat.getSeconds());
-                scheduleReconnect();
-            }
-        }, 10, 10, TimeUnit.SECONDS);
+        connectionMonitor.scheduleAtFixedRate(this::checkConnectionHealth, 10, 10, TimeUnit.SECONDS);
     }
 
     /**
-     * 断线重连
+     * 检查连接心跳是否超时，超时后断开旧连接并触发重连。
+     */
+    void checkConnectionHealth() {
+        if (!isConnected.get()) {
+            return;
+        }
+
+        long currentTime = System.currentTimeMillis();
+        long lastActive = lastHeartbeatTime.get();
+        Duration timeSinceLastHeartbeat = Duration.ofMillis(currentTime - lastActive);
+
+        if (timeSinceLastHeartbeat.compareTo(SERVER_HEARTBEAT_TIMEOUT) > 0) {
+            log.error("心跳丢失: 超过{}秒未收到心跳信号", timeSinceLastHeartbeat.getSeconds());
+            handleDisconnect("心跳超时，关闭旧连接并准备重连");
+        }
+    }
+
+    /**
+     * 断线重连。
      */
     private void scheduleReconnect() {
         if (!shouldReconnect.get()) {
@@ -289,7 +312,7 @@ public class BotSocketClient {
     }
 
     /**
-     * 资源关闭
+     * 资源关闭。
      */
     @PreDestroy
     public void shutdown() {
@@ -306,6 +329,7 @@ public class BotSocketClient {
         }
 
         connectionMonitor.shutdownNow();
+        reconnectScheduler.shutdownNow();
         virtualThreadExecutor.shutdown();
     }
 }

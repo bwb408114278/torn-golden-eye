@@ -17,6 +17,8 @@ import pn.torn.goldeneye.napcat.send.msg.param.TextQqMsg;
 import pn.torn.goldeneye.napcat.strategy.faction.crime.benefit.BaseOcBenefitQueryStrategy;
 import pn.torn.goldeneye.napcat.strategy.manage.DocStrategyImpl;
 import pn.torn.goldeneye.torn.manager.setting.TornSettingFactionManager;
+import pn.torn.goldeneye.torn.manager.user.TornQqUserManager;
+import pn.torn.goldeneye.torn.manager.vip.VipSubscribeManager;
 
 import java.time.YearMonth;
 import java.util.List;
@@ -35,7 +37,7 @@ import static org.mockito.Mockito.when;
  * 覆盖at卡片后带自动空格与at在消息末尾两种真实客户端形态。</p>
  *
  * @author Bai
- * @version 1.5.2
+ * @version 1.10.0
  * @since 2026.08.30
  */
 @ExtendWith(MockitoExtension.class)
@@ -57,6 +59,10 @@ class OcBenefitAtHistoryMonthEndToEndTest {
     private GroupPermissionService groupPermissionService;
     @Mock
     private BotReplyService botReplyService;
+    @Mock
+    private TornQqUserManager qqUserManager;
+    @Mock
+    private VipSubscribeManager vipSubscribeManager;
 
     private final StubOcBenefitStrategy strategy = new StubOcBenefitStrategy();
     private BotMessageDispatcher dispatcher;
@@ -66,7 +72,7 @@ class OcBenefitAtHistoryMonthEndToEndTest {
         GroupMessageHandler groupHandler = new GroupMessageHandler(List.of(strategy), docStrategy,
                 factionManager, groupPermissionService, botReplyService);
         dispatcher = new BotMessageDispatcher(factionManager, blockedWordService,
-                groupHandler, privateMessageHandler);
+                groupHandler, privateMessageHandler, qqUserManager, vipSubscribeManager);
         when(blockedWordService.handleBlockedWords(any(), any())).thenReturn(false);
         when(groupPermissionService.invalidAdmin(anyLong(), any(), any())).thenReturn(false);
     }

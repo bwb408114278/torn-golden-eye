@@ -143,7 +143,7 @@ public class TornUserDataService {
                 continue;
             }
 
-            List<GroupMemberDataRec> memberList = qqUserManager.getGroupMemberList(faction.getGroupId());
+            List<GroupMemberDataRec> memberList = qqUserManager.refreshGroupMemberList(faction.getGroupId());
             List<TornUserDO> userList = userDao.lambdaQuery().eq(TornUserDO::getQqId, 0L).list();
 
             for (TornUserDO user : userList) {
@@ -457,6 +457,8 @@ public class TornUserDataService {
      * @param presentSnapshotCount 已存在的目标用户快照数
      * @param missingUserCount     缺失快照的目标用户数
      */
-    private record FailureSnapshot(long presentSnapshotCount, long missingUserCount) {
+    private record FailureSnapshot(
+            long presentSnapshotCount,
+            long missingUserCount) {
     }
 }

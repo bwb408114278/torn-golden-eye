@@ -1,23 +1,48 @@
 package pn.torn.goldeneye.napcat.send;
 
+import com.fasterxml.jackson.annotation.JsonProperty;
 import lombok.AllArgsConstructor;
 import lombok.Getter;
 import org.springframework.http.HttpMethod;
+import org.springframework.util.StringUtils;
 import pn.torn.goldeneye.base.bot.BotHttpReqParam;
 
 /**
  * 审批加入群聊请求参数
  *
  * @author Bai
- * @version 0.5.0
+ * @version 1.10.0
  * @since 2026.01.29
  */
-@AllArgsConstructor
 public class AuditJoinGroupReqParam implements BotHttpReqParam {
     /**
-     * 请求ID
+     * 请求Flag
      */
-    private long reqId;
+    private final String flag;
+    /**
+     * 请求子类型
+     */
+    private final String subType;
+
+    /**
+     * 兼容按请求ID审批历史加群申请的构造方式。
+     *
+     * @param reqId 请求ID
+     */
+    public AuditJoinGroupReqParam(long reqId) {
+        this(String.valueOf(reqId), "add");
+    }
+
+    /**
+     * 按事件Flag和请求子类型审批加群申请。
+     *
+     * @param flag    加群请求的Flag
+     * @param subType 请求子类型，为空时默认使用add
+     */
+    public AuditJoinGroupReqParam(String flag, String subType) {
+        this.flag = flag;
+        this.subType = subType;
+    }
 
     @Override
     public HttpMethod method() {
@@ -31,7 +56,8 @@ public class AuditJoinGroupReqParam implements BotHttpReqParam {
 
     @Override
     public Object body() {
-        return new AuditGroupMemberBody(String.valueOf(reqId), true);
+        String effectiveSubType = StringUtils.hasText(this.subType) ? this.subType : "add";
+        return new AuditGroupMemberBody(this.flag, effectiveSubType, true);
     }
 
     @AllArgsConstructor
@@ -40,10 +66,17 @@ public class AuditJoinGroupReqParam implements BotHttpReqParam {
         /**
          * 请求Flag
          */
+        @JsonProperty("flag")
         private String flag;
+        /**
+         * 请求子类型
+         */
+        @JsonProperty("sub_type")
+        private String subType;
         /**
          * 是否同意
          */
+        @JsonProperty("approve")
         private Boolean approve;
     }
 }
