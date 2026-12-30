@@ -10,7 +10,7 @@ import java.util.List;
  * Torn常量
  *
  * @author Bai
- * @version 1.10.0
+ * @version 1.10.1
  * @since 2025.07.22
  */
 @NoArgsConstructor(access = AccessLevel.NONE)
@@ -71,6 +71,10 @@ public class TornConstants {
      * Torn API 限流滑动窗口时长（毫秒）
      */
     public static final long API_RATE_LIMIT_WINDOW_MS = 60_000L;
+    /**
+     * 普通优先级等待限流窗口滑出的最大等待时长（毫秒），覆盖完整60秒窗口并留5秒余量
+     */
+    public static final long API_RATE_LIMIT_NORMAL_WAIT_MS = 65_000L;
     /**
      * IP 级滑动窗口总安全上限（次/窗口），低于官方 1000/IP/60s
      */

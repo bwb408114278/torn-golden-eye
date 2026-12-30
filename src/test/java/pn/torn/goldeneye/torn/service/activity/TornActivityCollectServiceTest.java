@@ -14,6 +14,7 @@ import pn.torn.goldeneye.base.torn.TornApi;
 import pn.torn.goldeneye.base.torn.TornReqParamV2;
 import pn.torn.goldeneye.configuration.DynamicTaskService;
 import pn.torn.goldeneye.configuration.property.ProjectProperty;
+import pn.torn.goldeneye.constants.bot.BotConstants;
 import pn.torn.goldeneye.repository.model.setting.TornSettingFactionDO;
 import pn.torn.goldeneye.torn.manager.setting.SysSettingManager;
 import pn.torn.goldeneye.torn.manager.setting.TornSettingFactionManager;
@@ -24,6 +25,7 @@ import pn.torn.goldeneye.torn.model.faction.member.TornFactionMemberVO;
 
 import java.time.LocalDate;
 import java.time.LocalDateTime;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -31,6 +33,7 @@ import java.util.concurrent.RejectedExecutionException;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
+import java.util.stream.LongStream;
 
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.ArgumentMatchers.any;
@@ -40,7 +43,7 @@ import static org.mockito.Mockito.*;
  * 活跃度采集服务测试
  *
  * @author Bai
- * @version 1.5.0
+ * @version 1.10.1
  * @since 2026.07.10
  */
 @DisplayName("活跃度采集服务测试")
@@ -49,16 +52,16 @@ class TornActivityCollectServiceTest {
     @Test
     @DisplayName("同一时间快照应正确计算午夜两侧槽位")
     void shouldCalculateSlotFromSameTimeSnapshot() {
-        assertEquals(95, TornActivityCollectService.calculateSlotIndex(
+        assertEquals(95, ActivityRedisWriter.calculateSlotIndex(
                 LocalDateTime.of(2026, 7, 10, 23, 59, 59)));
-        assertEquals(0, TornActivityCollectService.calculateSlotIndex(
+        assertEquals(0, ActivityRedisWriter.calculateSlotIndex(
                 LocalDateTime.of(2026, 7, 11, 0, 0, 0)));
     }
 
     @Test
     @DisplayName("帮派槽位值在 0-255 范围内应编码为单字节")
     void shouldEncodeSlotValueForValidRange() {
-        byte[] bytes = TornActivityCollectService.encodeSlotValue(100);
+        byte[] bytes = ActivityRedisWriter.encodeSlotValue(100);
         assertEquals(1, bytes.length);
         assertEquals(100, bytes[0] & 0xFF);
     }
@@ -68,7 +71,7 @@ class TornActivityCollectServiceTest {
     void shouldThrowForSlotValueExceeding255() {
         IllegalArgumentException exception = assertThrows(
                 IllegalArgumentException.class,
-                () -> TornActivityCollectService.encodeSlotValue(256));
+                () -> ActivityRedisWriter.encodeSlotValue(256));
 
         assertEquals("帮派槽位值超出 1 字节范围: 256", exception.getMessage());
     }
@@ -115,8 +118,8 @@ class TornActivityCollectServiceTest {
         doReturn(null).when(tornApi).sendRequest(any(TornFactionHofDTO.class), eq(TornFactionHofVO.class));
 
         TornActivityCollectService service = new TornActivityCollectService(
-                tornApi, redisTemplate, mock(DynamicTaskService.class), mock(SysSettingManager.class),
-                mock(ProjectProperty.class), settingFactionManager,
+                tornApi, new ActivityRedisWriter(redisTemplate), mock(DynamicTaskService.class),
+                mock(SysSettingManager.class), mock(ProjectProperty.class), settingFactionManager,
                 mock(SimpleAsyncTaskExecutor.class));
 
         ReflectionTestUtils.invokeMethod(service, "loadFactionListFromRedis");
@@ -152,9 +155,9 @@ class TornActivityCollectServiceTest {
         });
 
         TornActivityCollectService service = new TornActivityCollectService(
-                tornApi, redisTemplate, mock(DynamicTaskService.class), mock(SysSettingManager.class),
-                mock(ProjectProperty.class), mock(TornSettingFactionManager.class),
-                mock(SimpleAsyncTaskExecutor.class));
+                tornApi, new ActivityRedisWriter(redisTemplate), mock(DynamicTaskService.class),
+                mock(SysSettingManager.class), mock(ProjectProperty.class),
+                mock(TornSettingFactionManager.class), mock(SimpleAsyncTaskExecutor.class));
 
         Boolean result = ReflectionTestUtils.invokeMethod(service, "collectFaction", 2002L);
 
@@ -173,7 +176,7 @@ class TornActivityCollectServiceTest {
     @Test
     @DisplayName("同一槽位重采时非活跃成员应生成 false 状态以清除旧位")
     void shouldBuildFalseStateForInactiveMember() {
-        Map<Long, Boolean> states = TornActivityCollectService.buildEvidenceStates(
+        Map<Long, Boolean> states = ActivityRedisWriter.buildEvidenceStates(
                 List.of(1L, 2L, 3L), List.of(1L, 3L));
 
         assertEquals(Map.of(1L, true, 2L, false, 3L, true), states);
@@ -196,7 +199,7 @@ class TornActivityCollectServiceTest {
 
         TornActivityCollectService service = new TornActivityCollectService(
                 tornApi,
-                mock(org.springframework.data.redis.core.StringRedisTemplate.class),
+                new ActivityRedisWriter(mock(StringRedisTemplate.class)),
                 mock(DynamicTaskService.class),
                 mock(SysSettingManager.class),
                 mock(ProjectProperty.class),
@@ -220,7 +223,7 @@ class TornActivityCollectServiceTest {
 
         TornActivityCollectService service = new TornActivityCollectService(
                 mock(TornApi.class),
-                mock(org.springframework.data.redis.core.StringRedisTemplate.class),
+                new ActivityRedisWriter(mock(StringRedisTemplate.class)),
                 mock(DynamicTaskService.class),
                 mock(SysSettingManager.class),
                 mock(ProjectProperty.class),
@@ -234,6 +237,72 @@ class TornActivityCollectServiceTest {
         AtomicBoolean collecting = (AtomicBoolean) ReflectionTestUtils.getField(service, "collecting");
         assertNotNull(collecting, "collecting 字段不应为 null");
         assertFalse(collecting.get(), "采集重入标记应已释放");
+    }
+
+    @Test
+    @DisplayName("多批采集应按20个分批并在批间补足2秒间隔且最后一批不等待")
+    void collectActivity_spacingBatchesByIntervalWithoutTrailingWait() {
+        TornApi tornApi = mock(TornApi.class);
+        SimpleAsyncTaskExecutor executor = mock(SimpleAsyncTaskExecutor.class);
+        AtomicInteger submitted = new AtomicInteger();
+        doAnswer(invocation -> {
+            submitted.incrementAndGet();
+            invocation.<Runnable>getArgument(0).run();
+            return null;
+        }).when(executor).execute(any(Runnable.class));
+        when(tornApi.sendRequest(any(TornReqParamV2.class), any())).thenReturn(null);
+        ProjectProperty projectProperty = mock(ProjectProperty.class);
+        when(projectProperty.getEnv()).thenReturn(BotConstants.ENV_PROD);
+
+        TornActivityCollectService service = new TornActivityCollectService(
+                tornApi, mock(ActivityRedisWriter.class), mock(DynamicTaskService.class),
+                mock(SysSettingManager.class), projectProperty, mock(TornSettingFactionManager.class), executor);
+        List<Long> factionIds = LongStream.rangeClosed(1L, 45L).boxed().toList();
+        ReflectionTestUtils.setField(service, "trackedFactionIds", new AtomicReference<>(factionIds));
+        List<Long> waits = new ArrayList<>();
+        List<Integer> submittedWhenPaused = new ArrayList<>();
+        service.setBatchPacer(millis -> {
+            waits.add(millis);
+            submittedWhenPaused.add(submitted.get());
+        });
+
+        service.collectActivity();
+
+        assertEquals(45, submitted.get());
+        assertEquals(List.of(20, 40), submittedWhenPaused, "应按每批20个分批，仅批间等待，最后一批不等待");
+        assertEquals(2, waits.size());
+        assertTrue(waits.stream().allMatch(ms -> ms > 0L && ms <= TornActivityCollectService.BATCH_MIN_INTERVAL_MS),
+                "等待时长应补足最小间隔且不超过间隔上限");
+    }
+
+    @Test
+    @DisplayName("批间等待被中断应恢复中断标记并提前结束后续批次")
+    void collectActivity_interruptedDuringPacing_stopsRemainingBatches() {
+        TornApi tornApi = mock(TornApi.class);
+        SimpleAsyncTaskExecutor executor = mock(SimpleAsyncTaskExecutor.class);
+        AtomicInteger submitted = new AtomicInteger();
+        doAnswer(invocation -> {
+            submitted.incrementAndGet();
+            invocation.<Runnable>getArgument(0).run();
+            return null;
+        }).when(executor).execute(any(Runnable.class));
+        when(tornApi.sendRequest(any(TornReqParamV2.class), any())).thenReturn(null);
+        ProjectProperty projectProperty = mock(ProjectProperty.class);
+        when(projectProperty.getEnv()).thenReturn(BotConstants.ENV_PROD);
+
+        TornActivityCollectService service = new TornActivityCollectService(
+                tornApi, mock(ActivityRedisWriter.class), mock(DynamicTaskService.class),
+                mock(SysSettingManager.class), projectProperty, mock(TornSettingFactionManager.class), executor);
+        List<Long> factionIds = LongStream.rangeClosed(1L, 45L).boxed().toList();
+        ReflectionTestUtils.setField(service, "trackedFactionIds", new AtomicReference<>(factionIds));
+        service.setBatchPacer(millis -> {
+            throw new InterruptedException("test interrupt");
+        });
+
+        service.collectActivity();
+
+        assertTrue(Thread.interrupted(), "中断标记应恢复");
+        assertEquals(20, submitted.get(), "中断后不得继续提交后续批次");
     }
 
     private static TornSettingFactionDO buildSettingFaction(Long factionId) {

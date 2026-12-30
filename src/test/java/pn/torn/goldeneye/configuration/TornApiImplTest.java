@@ -34,6 +34,7 @@ import java.io.OutputStream;
 import java.net.URI;
 import java.nio.charset.StandardCharsets;
 import java.util.*;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicLong;
 
 import static org.junit.jupiter.api.Assertions.*;
@@ -47,7 +48,7 @@ import static org.mockito.Mockito.*;
  * 退避等待策略注入为记录时长的桩实现，避免单测真实睡眠导致耗时膨胀。
  *
  * @author Bai
- * @version 1.10.0
+ * @version 1.10.1
  * @since 2026.12.29
  */
 @ExtendWith(MockitoExtension.class)
@@ -279,21 +280,53 @@ class TornApiImplTest {
     }
 
     @Test
-    @DisplayName("限流等待耗尽请求预算_放弃请求且不发送任何HTTP")
-    void sendRequest_rateLimitWaitExhaustsBudget_doesNotSendHttpRequest() {
+    @DisplayName("普通优先级等待限流窗口超过25秒_排除等待耗时并成功返回结果")
+    void sendRequest_normalPriorityWaitExceedsBudget_excludesWaitAndSucceeds() {
         AtomicLong clock = new AtomicLong();
         TornApiRateLimiter limiter = new TornApiRateLimiter(clock::get, clock::addAndGet);
         for (int i = 0; i < TornConstants.API_RATE_LIMIT_IP_NORMAL_MAX; i++) {
             assertTrue(limiter.acquire(null, TornApiRequestPriority.NORMAL, 0L));
         }
-        tornApi = new TornApiImpl(apiKeyConfig, securityNoticeManager, requestFactory, sleepRequests::add, limiter);
+        long waitMillis = 35_000L;
+        clock.set(TimeUnit.MILLISECONDS.toNanos(TornConstants.API_RATE_LIMIT_WINDOW_MS - waitMillis));
+        tornApi = new TornApiImpl(apiKeyConfig, securityNoticeManager, requestFactory, sleepRequests::add,
+                limiter, clock::get);
+        enqueueJson(HttpStatus.OK, "{\"status\":\"ok\"}");
         TornApiKeyDO key = buildKey(1L);
         when(apiKeyConfig.getEnableKey()).thenReturn(key);
 
         Map<?, ?> result = tornApi.sendRequest(new TestParam(false), Map.class);
 
+        assertEquals("ok", result.get("status"));
+        assertEquals(1, requestFactory.requests().size());
+        assertEquals(TimeUnit.MILLISECONDS.toNanos(TornConstants.API_RATE_LIMIT_WINDOW_MS), clock.get(),
+                "限流排队35秒后窗口滑出并成功获取配额");
+        verify(apiKeyConfig).returnKey(key);
+        assertTrue(sleepRequests.isEmpty(), "限流等待由限流器完成, 不产生重试退避");
+    }
+
+    @Test
+    @DisplayName("高优先级限流等待超过25秒预算_放弃请求且不触发Key轮换")
+    void sendRequest_highPriorityRateLimitWaitExceedsBudget_stopsWithoutKeyRotation() {
+        AtomicLong clock = new AtomicLong();
+        TornApiRateLimiter limiter = new TornApiRateLimiter(clock::get, clock::addAndGet);
+        for (int i = 0; i < TornConstants.API_RATE_LIMIT_IP_MAX; i++) {
+            assertTrue(limiter.acquire(null, TornApiRequestPriority.HIGH, 0L));
+        }
+        tornApi = new TornApiImpl(apiKeyConfig, securityNoticeManager, requestFactory, sleepRequests::add,
+                limiter, clock::get);
+        TornApiKeyDO key = buildKey(1L);
+        when(apiKeyConfig.getEnableKey()).thenReturn(key);
+
+        Map<?, ?> result = tornApi.sendRequest(new TornStocksDTO(), Map.class);
+
         assertNull(result);
         assertTrue(requestFactory.requests().isEmpty(), "预算耗尽时不得外发HTTP请求");
+        assertEquals(TimeUnit.MILLISECONDS.toNanos(TornConstants.HTTP_RETRY_BUDGET_MS), clock.get(),
+                "HIGH等待上限应为25秒预算");
+        verify(apiKeyConfig, times(1)).getEnableKey();
+        verify(apiKeyConfig).returnKey(key);
+        assertTrue(sleepRequests.isEmpty(), "permitDenied 应直接停止, 不得触发Key轮换重试退避");
         verify(securityNoticeManager, never()).noticeApiKeySecurity(any(), any());
     }
 

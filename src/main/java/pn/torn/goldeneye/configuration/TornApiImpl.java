@@ -26,6 +26,7 @@ import pn.torn.goldeneye.utils.JsonUtils;
 
 import java.time.Duration;
 import java.util.List;
+import java.util.function.LongSupplier;
 
 /**
  * Torn Api请求实现类
@@ -39,7 +40,7 @@ import java.util.List;
  * 按错误码与HTTP状态码分类处理，永久性4xx直接终止，不再无意义轮换Key放大请求。
  *
  * @author Bai
- * @version 1.10.0
+ * @version 1.10.1
  * @since 2025.07.22
  */
 @Slf4j
@@ -48,6 +49,7 @@ class TornApiImpl implements TornApi {
     private final TornApiKeySecurityNoticeManager apiKeySecurityNoticeManager;
     private final BackoffSleeper backoffSleeper;
     private final TornApiRateLimiter rateLimiter;
+    private final LongSupplier nanoClock;
     /**
      * Web请求
      */
@@ -57,24 +59,36 @@ class TornApiImpl implements TornApi {
      */
     private final RestClient restClientV2;
 
+    TornApiImpl(TornApiKeyConfig apiKeyConfig,
+                TornApiKeySecurityNoticeManager apiKeySecurityNoticeManager,
+                ClientHttpRequestFactory requestFactory,
+                BackoffSleeper backoffSleeper,
+                TornApiRateLimiter rateLimiter) {
+        this(apiKeyConfig, apiKeySecurityNoticeManager, requestFactory, backoffSleeper, rateLimiter,
+                System::nanoTime);
+    }
+
     /**
-     * 创建Torn Api请求实现，允许注入退避等待策略与限流器。
+     * 创建Torn Api请求实现，允许注入退避等待策略、限流器与单调时钟。
      *
      * @param apiKeyConfig                API Key配置
      * @param apiKeySecurityNoticeManager API Key安全通知管理器
      * @param requestFactory              带连接/读取/交换超时的请求工厂，两个版本共用同一实例
      * @param backoffSleeper              重试退避等待策略，生产使用 {@link Thread#sleep(long)}
      * @param rateLimiter                 双层滑动窗口限流器
+     * @param nanoClock                   单调纳秒时钟，测试可注入可控时钟
      */
     TornApiImpl(TornApiKeyConfig apiKeyConfig,
                 TornApiKeySecurityNoticeManager apiKeySecurityNoticeManager,
                 ClientHttpRequestFactory requestFactory,
                 BackoffSleeper backoffSleeper,
-                TornApiRateLimiter rateLimiter) {
+                TornApiRateLimiter rateLimiter,
+                LongSupplier nanoClock) {
         this.apiKeyConfig = apiKeyConfig;
         this.apiKeySecurityNoticeManager = apiKeySecurityNoticeManager;
         this.backoffSleeper = backoffSleeper;
         this.rateLimiter = rateLimiter;
+        this.nanoClock = nanoClock;
         this.restClient = RestClient.builder()
                 .baseUrl(TornConstants.BASE_URL)
                 .defaultHeader(HttpHeaders.ACCEPT, "application/json")
@@ -92,7 +106,7 @@ class TornApiImpl implements TornApi {
 
     @Override
     public <T> T sendRequest(TornReqParam param, TornApiKeyDO apiKey, Class<T> responseType) {
-        RequestBudget budget = new RequestBudget(backoffSleeper);
+        RequestBudget budget = new RequestBudget(backoffSleeper, nanoClock);
         TornApiRequestPriority priority = TornApiPriorityContext.current();
         TornApiRequestExecutor executor = key -> executeV1Request(param, key, priority, budget);
         return executeWithKeyManagement(executor, apiKey, param.uri(), responseType, false, 0L, budget).result();
@@ -100,7 +114,7 @@ class TornApiImpl implements TornApi {
 
     @Override
     public <T> T sendRequest(TornReqParam param, Class<T> responseType) {
-        RequestBudget budget = new RequestBudget(backoffSleeper);
+        RequestBudget budget = new RequestBudget(backoffSleeper, nanoClock);
         TornApiRequestPriority priority = TornApiPriorityContext.current();
         TornApiRequestExecutor executor = key -> executeV1Request(param, key, priority, budget);
         return executeWithRetry(executor, param.uri(), 0L, false, responseType, budget);
@@ -113,7 +127,7 @@ class TornApiImpl implements TornApi {
 
     @Override
     public <T> T sendRequest(long factionId, TornReqParamV2 param, Class<T> responseType) {
-        RequestBudget budget = new RequestBudget(backoffSleeper);
+        RequestBudget budget = new RequestBudget(backoffSleeper, nanoClock);
         TornApiRequestPriority priority = resolvePriority(param);
         TornApiRequestExecutor executor = key -> executeV2Request(param, key, priority, budget);
         return executeWithRetry(executor, param.uri(), factionId, param.needFactionAccess(), responseType, budget);
@@ -121,7 +135,7 @@ class TornApiImpl implements TornApi {
 
     @Override
     public <T> T sendRequest(TornReqParamV2 param, TornApiKeyDO apiKey, Class<T> responseType) {
-        RequestBudget budget = new RequestBudget(backoffSleeper);
+        RequestBudget budget = new RequestBudget(backoffSleeper, nanoClock);
         TornApiRequestPriority priority = resolvePriority(param);
         TornApiRequestExecutor executor = key -> executeV2Request(param, key, priority, budget);
         return executeWithKeyManagement(executor, apiKey, param.uri(), responseType, false, 0L, budget).result();
@@ -197,7 +211,15 @@ class TornApiImpl implements TornApi {
                 apiKey == null ? null : apiKey.getUserId(),
                 apiKey == null ? null : apiKey.getId(),
                 apiKey == null ? null : apiKey.getApiKey());
-        if (rateLimiter.acquire(keyIdentifier, priority, budget.remainingMillis())) {
+        long waitStartNanos = nanoClock.getAsLong();
+        long maxWaitMillis = priority == TornApiRequestPriority.HIGH
+                ? budget.remainingMillis()
+                : TornConstants.API_RATE_LIMIT_NORMAL_WAIT_MS;
+        boolean acquired = rateLimiter.acquire(keyIdentifier, priority, maxWaitMillis);
+        if (acquired && priority == TornApiRequestPriority.NORMAL) {
+            budget.excludeRateLimitWait(Math.max(0L, nanoClock.getAsLong() - waitStartNanos));
+        }
+        if (acquired) {
             return true;
         }
         budget.markPermitDenied();
@@ -387,6 +409,9 @@ class TornApiImpl implements TornApi {
     private <T> ApiResponseResult<T> processResponse(TornApiRequestContext context, Class<T> responseType,
                                                      long factionId, RequestBudget budget) {
         ResponseEntity<String> response = context.response();
+        if (budget.isPermitDenied()) {
+            return ApiResponseResult.stop();
+        }
         if (response == null) {
             return ApiResponseResult.retry();
         }
@@ -593,7 +618,12 @@ class TornApiImpl implements TornApi {
          */
         private static final long BUDGET_NANOS = Duration.ofMillis(TornConstants.HTTP_RETRY_BUDGET_MS).toNanos();
         private final BackoffSleeper sleeper;
-        private final long startNanos = System.nanoTime();
+        private final LongSupplier nanoClock;
+        private final long startNanos;
+        /**
+         * 已排除的限流等待时长（纳秒），仅普通优先级累加
+         */
+        private long rateLimitWaitNanos;
         /**
          * 已完成的Key轮换次数
          */
@@ -611,20 +641,39 @@ class TornApiImpl implements TornApi {
          */
         private boolean permitDenied;
 
-        private RequestBudget(BackoffSleeper sleeper) {
+        private RequestBudget(BackoffSleeper sleeper, LongSupplier nanoClock) {
             this.sleeper = sleeper;
+            this.nanoClock = nanoClock;
+            this.startNanos = nanoClock.getAsLong();
+        }
+
+        /**
+         * 已消耗的预算时长（纳秒），扣除普通优先级的限流排队等待且不为负。
+         *
+         * @return 已消耗预算纳秒数
+         */
+        private long usedNanos() {
+            return Math.max(0L, nanoClock.getAsLong() - startNanos - rateLimitWaitNanos);
         }
 
         private boolean exhausted() {
-            return permitDenied || System.nanoTime() - startNanos >= BUDGET_NANOS;
+            return permitDenied || usedNanos() >= BUDGET_NANOS;
         }
 
         private void markPermitDenied() {
             this.permitDenied = true;
         }
 
+        private boolean isPermitDenied() {
+            return permitDenied;
+        }
+
+        private void excludeRateLimitWait(long waitNanos) {
+            rateLimitWaitNanos += Math.max(0L, waitNanos);
+        }
+
         private long elapsedMillis() {
-            return Duration.ofNanos(System.nanoTime() - startNanos).toMillis();
+            return Duration.ofNanos(usedNanos()).toMillis();
         }
 
         /**
@@ -633,7 +682,7 @@ class TornApiImpl implements TornApi {
          * @return 剩余预算毫秒数
          */
         private long remainingMillis() {
-            long remainingNanos = BUDGET_NANOS - (System.nanoTime() - startNanos);
+            long remainingNanos = BUDGET_NANOS - usedNanos();
             return Math.max(0L, Duration.ofNanos(remainingNanos).toMillis());
         }
 
