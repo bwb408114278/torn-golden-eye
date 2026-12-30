@@ -1,3 +1,9 @@
+/* 容器按表格实际宽度自适应扩展，避免 6 槽位 + 长昵称[ID] 时右侧被 1600px 盒模型裁切；未超宽时维持 1600px */
+.table-image {
+    width: fit-content;
+    min-width: 100%;
+}
+
 .cell-slot-filled,
 .cell-member-filled {
     background: #dcfce7;
